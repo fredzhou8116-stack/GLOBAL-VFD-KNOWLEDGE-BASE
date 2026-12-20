@@ -1,0 +1,88 @@
+{
+  "database_version": "V1.0",
+  "database_type": "brands",
+  "last_updated": null,
+  "total": 10,
+  "records": [
+    {
+      "brand_code": "INVT",
+      "brand_name": "英威腾",
+      "english_name": "INVT",
+      "country": "中国",
+      "official_website": "https://www.invt.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "DELTA",
+      "brand_name": "台达",
+      "english_name": "Delta",
+      "country": "中国台湾",
+      "official_website": "https://www.deltaww.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "ABB",
+      "brand_name": "ABB",
+      "english_name": "ABB",
+      "country": "瑞士",
+      "official_website": "https://www.abb.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "SIEMENS",
+      "brand_name": "西门子",
+      "english_name": "Siemens",
+      "country": "德国",
+      "official_website": "https://www.siemens.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "SCHNEIDER",
+      "brand_name": "施耐德",
+      "english_name": "Schneider Electric",
+      "country": "法国",
+      "official_website": "https://www.se.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "MITSUBISHI",
+      "brand_name": "三菱",
+      "english_name": "Mitsubishi Electric",
+      "country": "日本",
+      "official_website": "https://www.mitsubishielectric.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "INOVANCE",
+      "brand_name": "汇川",
+      "english_name": "Inovance",
+      "country": "中国",
+      "official_website": "https://www.inovance.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "DANFOSS",
+      "brand_name": "丹佛斯",
+      "english_name": "Danfoss",
+      "country": "丹麦",
+      "official_website": "https://www.danfoss.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "FUJI",
+      "brand_name": "富士",
+      "english_name": "Fuji Electric",
+      "country": "日本",
+      "official_website": "https://www.fujielectric.com",
+      "status": "active"
+    },
+    {
+      "brand_code": "YASKAWA",
+      "brand_name": "安川",
+      "english_name": "Yaskawa",
+      "country": "日本",
+      "official_website": "https://www.yaskawa.com",
+      "status": "active"
+    }
+  ]
+}

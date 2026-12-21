@@ -1,7 +1,7 @@
 
 # ============================================================
 # GLOBAL VFD KNOWLEDGE BASE
-# MAIN PROGRAM INTEGRATION TESTS V1.1
+# MAIN PROGRAM INTEGRATION TESTS V1.2
 # ============================================================
 
 import json
@@ -22,15 +22,10 @@ import main
 class TestMainBase(unittest.TestCase):
 
     def setUp(self):
-
         self.temp_dir = tempfile.TemporaryDirectory()
-
-        self.temp_path = Path(
-            self.temp_dir.name
-        )
+        self.temp_path = Path(self.temp_dir.name)
 
     def tearDown(self):
-
         self.temp_dir.cleanup()
 
     def make_modules(self):
@@ -44,9 +39,7 @@ class TestMainBase(unittest.TestCase):
         database = Mock()
 
         sources.get_all_brands.return_value = [
-            "INVT",
-            "DELTA",
-            "ABB"
+            "INVT", "DELTA", "ABB"
         ]
 
         sources.get_brand_source.return_value = {
@@ -62,7 +55,6 @@ class TestMainBase(unittest.TestCase):
         }
 
         downloader.discover_pdf_links.return_value = []
-
         downloader.load_manifest.return_value = {}
 
         downloader.download_pdf.return_value = {
@@ -175,14 +167,12 @@ class TestMainBase(unittest.TestCase):
 class TestProjectConfiguration(TestMainBase):
 
     def test_project_name(self):
-
         self.assertEqual(
             main.PROJECT_NAME,
             "GLOBAL VFD KNOWLEDGE BASE"
         )
 
     def test_version(self):
-
         self.assertEqual(
             main.VERSION,
             "V1.1"
@@ -190,51 +180,40 @@ class TestProjectConfiguration(TestMainBase):
 
     def test_required_directories(self):
 
-        with patch.object(
-            main,
-            "ROOT_DIR",
-            self.temp_path
-        ):
+        with patch.object(main, "ROOT_DIR", self.temp_path):
 
             with patch.object(
-                main,
-                "DATABASE_DIR",
+                main, "DATABASE_DIR",
                 self.temp_path / "database"
             ):
 
                 with patch.object(
-                    main,
-                    "MANUALS_DIR",
+                    main, "MANUALS_DIR",
                     self.temp_path / "manuals"
                 ):
 
                     with patch.object(
-                        main,
-                        "REPORTS_DIR",
+                        main, "REPORTS_DIR",
                         self.temp_path / "reports"
                     ):
 
                         with patch.object(
-                            main,
-                            "TASK_DIR",
+                            main, "TASK_DIR",
                             self.temp_path / "reports/tasks"
                         ):
 
                             with patch.object(
-                                main,
-                                "PARSED_DIR",
+                                main, "PARSED_DIR",
                                 self.temp_path / "reports/parsed"
                             ):
 
                                 with patch.object(
-                                    main,
-                                    "EXTRACTED_DIR",
+                                    main, "EXTRACTED_DIR",
                                     self.temp_path / "reports/extracted"
                                 ):
 
                                     with patch.object(
-                                        main,
-                                        "QUALITY_DIR",
+                                        main, "QUALITY_DIR",
                                         self.temp_path / "reports/quality"
                                     ):
 
@@ -268,17 +247,11 @@ class TestJSONUtilities(TestMainBase):
             "model": "GD200A"
         }
 
-        main.save_json(
-            path,
-            data
-        )
+        main.save_json(path, data)
 
         result = main.load_json(path)
 
-        self.assertEqual(
-            result,
-            data
-        )
+        self.assertEqual(result, data)
 
     def test_load_missing_json(self):
 
@@ -289,10 +262,7 @@ class TestJSONUtilities(TestMainBase):
             default={}
         )
 
-        self.assertEqual(
-            result,
-            {}
-        )
+        self.assertEqual(result, {})
 
     def test_save_json_creates_parent(self):
 
@@ -308,29 +278,19 @@ class TestJSONUtilities(TestMainBase):
             {"success": True}
         )
 
-        self.assertTrue(
-            path.exists()
-        )
+        self.assertTrue(path.exists())
 
     def test_safe_name(self):
 
-        result = main.safe_name(
-            "GD200A/4T"
-        )
+        result = main.safe_name("GD200A/4T")
 
-        self.assertNotIn(
-            "/",
-            result
-        )
+        self.assertNotIn("/", result)
 
     def test_safe_name_empty(self):
 
         result = main.safe_name("")
 
-        self.assertEqual(
-            result,
-            "unknown"
-        )
+        self.assertEqual(result, "unknown")
 
 
 # ============================================================
@@ -343,25 +303,10 @@ class TestProjectStatus(TestMainBase):
 
         result = main.project_status()
 
-        self.assertIn(
-            "project",
-            result
-        )
-
-        self.assertIn(
-            "version",
-            result
-        )
-
-        self.assertIn(
-            "files",
-            result
-        )
-
-        self.assertIn(
-            "missing_files",
-            result
-        )
+        self.assertIn("project", result)
+        self.assertIn("version", result)
+        self.assertIn("files", result)
+        self.assertIn("missing_files", result)
 
     def test_status_file_count(self):
 
@@ -399,11 +344,7 @@ class TestModuleLoading(TestMainBase):
         ]
 
         for name in expected:
-
-            self.assertIn(
-                name,
-                modules
-            )
+            self.assertIn(name, modules)
 
 
 # ============================================================
@@ -416,15 +357,11 @@ class TestOfficialSources(TestMainBase):
     def test_run_sources(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_sources()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["sources"].get_all_brands.assert_called_once()
 
@@ -432,15 +369,11 @@ class TestOfficialSources(TestMainBase):
     def test_source_check_success(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_source_check()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
     @patch.object(main, "load_project_modules")
     def test_source_check_failure(self, mock_loader):
@@ -455,10 +388,7 @@ class TestOfficialSources(TestMainBase):
 
         result = main.run_source_check()
 
-        self.assertEqual(
-            result,
-            1
-        )
+        self.assertEqual(result, 1)
 
 
 # ============================================================
@@ -471,52 +401,28 @@ class TestCollectionTask(TestMainBase):
     def test_create_collection_task(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
-        with patch.object(
-            main,
-            "TASK_DIR",
-            self.temp_path
-        ):
+        with patch.object(main, "TASK_DIR", self.temp_path):
 
             result = main.create_collection_task(
-
                 brand="INVT",
-
                 series="GD200A",
-
                 model="GD200A-4T"
-
             )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["sources"].create_collection_task.assert_called_once()
 
-        files = list(
-            self.temp_path.glob("*.json")
-        )
+        files = list(self.temp_path.glob("*.json"))
 
-        self.assertEqual(
-            len(files),
-            1
-        )
+        self.assertEqual(len(files), 1)
 
         task = main.load_json(files[0])
 
-        self.assertEqual(
-            task["series"],
-            "GD200A"
-        )
-
-        self.assertEqual(
-            task["model_name"],
-            "GD200A-4T"
-        )
+        self.assertEqual(task["series"], "GD200A")
+        self.assertEqual(task["model_name"], "GD200A-4T")
 
         self.assertFalse(
             task["safety"]["automatic_database_import"]
@@ -526,7 +432,6 @@ class TestCollectionTask(TestMainBase):
     def test_create_task_requires_model(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(ValueError):
@@ -558,18 +463,11 @@ class TestPDFDiscovery(TestMainBase):
 
         mock_loader.return_value = modules
 
-        with patch.object(
-            main,
-            "REPORTS_DIR",
-            self.temp_path
-        ):
+        with patch.object(main, "REPORTS_DIR", self.temp_path):
 
             result = main.run_discover("INVT")
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["downloader"].discover_pdf_links.assert_called_once_with(
             "INVT"
@@ -581,29 +479,19 @@ class TestPDFDiscovery(TestMainBase):
             / "INVT_pdf_links.json"
         )
 
-        self.assertTrue(
-            output.exists()
-        )
+        self.assertTrue(output.exists())
 
         data = main.load_json(output)
 
-        self.assertFalse(
-            data["downloaded"]
-        )
+        self.assertFalse(data["downloaded"])
 
     @patch.object(main, "load_project_modules")
     def test_discover_does_not_download(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
-        with patch.object(
-            main,
-            "REPORTS_DIR",
-            self.temp_path
-        ):
-
+        with patch.object(main, "REPORTS_DIR", self.temp_path):
             main.run_discover("INVT")
 
         modules["downloader"].download_pdf.assert_not_called()
@@ -639,10 +527,7 @@ class TestModelRestrictedDownload(TestMainBase):
             max_files=20
         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["downloader"].download_pdf.assert_called_once()
 
@@ -680,10 +565,7 @@ class TestModelRestrictedDownload(TestMainBase):
             model="GD200A"
         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["downloader"].download_pdf.assert_not_called()
 
@@ -691,7 +573,6 @@ class TestModelRestrictedDownload(TestMainBase):
     def test_collect_requires_model(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(ValueError):
@@ -709,14 +590,11 @@ class TestModelRestrictedDownload(TestMainBase):
         modules = self.make_modules()
 
         modules["downloader"].discover_pdf_links.return_value = [
-
             {
                 "title": f"GD200A Manual {i}",
                 "url": f"https://example.com/GD200A_{i}.pdf"
             }
-
             for i in range(5)
-
         ]
 
         mock_loader.return_value = modules
@@ -743,21 +621,14 @@ class TestPDFParsing(TestMainBase):
     def test_parse_single_pdf(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         pdf_path = self.temp_path / "manual.pdf"
-
         pdf_path.write_bytes(b"%PDF-test")
 
-        result = main.run_parse(
-            pdf_path
-        )
+        result = main.run_parse(pdf_path)
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["parser"].parse_pdf.assert_called_once()
 
@@ -765,34 +636,23 @@ class TestPDFParsing(TestMainBase):
     def test_parse_missing_file(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(FileNotFoundError):
-
-            main.run_parse(
-                self.temp_path / "missing.pdf"
-            )
+            main.run_parse(self.temp_path / "missing.pdf")
 
     @patch.object(main, "load_project_modules")
     def test_parse_directory(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         input_dir = self.temp_path / "pdfs"
-
         input_dir.mkdir()
 
-        result = main.run_parse(
-            input_dir
-        )
+        result = main.run_parse(input_dir)
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["parser"].parse_directory.assert_called_once()
 
@@ -807,7 +667,6 @@ class TestParameterExtraction(TestMainBase):
     def test_extract_parameters(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         parsed_file = self.temp_path / "parsed.json"
@@ -824,11 +683,7 @@ class TestParameterExtraction(TestMainBase):
             / "parameter_candidates.json"
         )
 
-        with patch.object(
-            main,
-            "EXTRACTED_DIR",
-            self.temp_path
-        ):
+        with patch.object(main, "EXTRACTED_DIR", self.temp_path):
 
             with patch.object(
                 main,
@@ -837,39 +692,22 @@ class TestParameterExtraction(TestMainBase):
             ):
 
                 result = main.run_extract(
-
                     input_path=parsed_file,
-
                     brand="INVT",
-
                     series="GD200A",
-
                     model="GD200A-4T"
-
                 )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["extractor"].extract_from_parsed_document.assert_called_once()
 
-        self.assertTrue(
-            candidate_file.exists()
-        )
+        self.assertTrue(candidate_file.exists())
 
         data = main.load_json(candidate_file)
 
-        self.assertIn(
-            "records",
-            data
-        )
-
-        self.assertEqual(
-            len(data["records"]),
-            1
-        )
+        self.assertIn("records", data)
+        self.assertEqual(len(data["records"]), 1)
 
         self.assertFalse(
             data["quality_control"]["automatic_approval"]
@@ -882,12 +720,7 @@ class TestParameterExtraction(TestMainBase):
     @patch.object(main, "load_project_modules")
     def test_extract_requires_device_information(self, mock_loader):
 
-       
-       @patch.object(main, "load_project_modules")
-    def test_extract_requires_device_information(self, mock_loader):
-
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         parsed_file = self.temp_path / "parsed.json"
@@ -910,24 +743,19 @@ class TestParameterExtraction(TestMainBase):
 
         modules["extractor"].extract_from_parsed_document.assert_not_called()
 
+    @patch.object(main, "load_project_modules")
     def test_extract_missing_file(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(FileNotFoundError):
 
             main.run_extract(
-
                 input_path=self.temp_path / "missing.json",
-
                 brand="INVT",
-
                 series="GD200A",
-
                 model="GD200A-4T"
-
             )
 
 
@@ -941,7 +769,6 @@ class TestQualityAudit(TestMainBase):
     def test_quality_audit(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         input_file = self.temp_path / "parameters.json"
@@ -956,17 +783,11 @@ class TestQualityAudit(TestMainBase):
         output_file = self.temp_path / "quality.json"
 
         result = main.run_quality_audit(
-
             input_path=input_file,
-
             output_path=output_file
-
         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["quality"].audit_file.assert_called_once()
 
@@ -974,7 +795,6 @@ class TestQualityAudit(TestMainBase):
     def test_quality_audit_missing_file(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(FileNotFoundError):
@@ -1006,10 +826,7 @@ class TestReviewQueue(TestMainBase):
 
         result = main.run_pending_review()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["review"].list_pending.assert_called_once()
 
@@ -1017,19 +834,13 @@ class TestReviewQueue(TestMainBase):
     def test_pending_review_filters(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         main.run_pending_review(
-
             candidate_file="candidates.json",
-
             brand="INVT",
-
             series="GD200A",
-
             model="GD200A-4T"
-
         )
 
         call_args = (
@@ -1037,15 +848,8 @@ class TestReviewQueue(TestMainBase):
             .list_pending.call_args.kwargs
         )
 
-        self.assertEqual(
-            call_args["brand"],
-            "INVT"
-        )
-
-        self.assertEqual(
-            call_args["model"],
-            "GD200A-4T"
-        )
+        self.assertEqual(call_args["brand"], "INVT")
+        self.assertEqual(call_args["model"], "GD200A-4T")
 
 
 # ============================================================
@@ -1058,25 +862,16 @@ class TestHumanReview(TestMainBase):
     def test_review_reject(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_review_action(
-
             review_id="review-001",
-
             action="reject",
-
             reviewer="tester",
-
             review_notes="参数描述不准确"
-
         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["review"].review_parameter.assert_called_once()
 
@@ -1084,21 +879,15 @@ class TestHumanReview(TestMainBase):
     def test_review_requires_reviewer(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(ValueError):
 
             main.run_review_action(
-
                 review_id="review-001",
-
                 action="approve",
-
                 reviewer="",
-
                 review_notes="审核通过"
-
             )
 
         modules["review"].review_parameter.assert_not_called()
@@ -1107,21 +896,15 @@ class TestHumanReview(TestMainBase):
     def test_review_requires_notes(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(ValueError):
 
             main.run_review_action(
-
                 review_id="review-001",
-
                 action="reject",
-
                 reviewer="tester",
-
                 review_notes=""
-
             )
 
         modules["review"].review_parameter.assert_not_called()
@@ -1130,29 +913,18 @@ class TestHumanReview(TestMainBase):
     def test_approval_passes_evidence(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         main.run_review_action(
-
             review_id="review-001",
-
             action="approve",
-
             reviewer="tester",
-
             review_notes="已核对官方手册",
-
             source_url="https://example.com/manual.pdf",
-
             manual_version="V1.0",
-
             page_number=10,
-
             document_sha256="a" * 64,
-
             verified=True
-
         )
 
         call_args = (
@@ -1180,15 +952,11 @@ class TestReviewReport(TestMainBase):
     def test_review_report(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_review_report()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["review"].generate_review_report.assert_called_once()
 
@@ -1203,15 +971,11 @@ class TestApprovedExport(TestMainBase):
     def test_export_approved(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_export_approved()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["review"].export_approved_parameters.assert_called_once()
 
@@ -1219,7 +983,6 @@ class TestApprovedExport(TestMainBase):
     def test_export_with_database_merge_option(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         main.run_export_approved(
@@ -1246,15 +1009,11 @@ class TestDatabaseImport(TestMainBase):
     def test_import_approved(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_database_import()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["database"].import_approved_parameters.assert_called_once()
 
@@ -1279,23 +1038,14 @@ class TestDatabaseSearch(TestMainBase):
         mock_loader.return_value = modules
 
         result = main.run_database_search(
-
             brand="INVT",
-
             series="GD200A",
-
             model="GD200A-4T",
-
             parameter_code="P00.01",
-
             keyword="运行指令"
-
         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         call_args = (
             modules["database"]
@@ -1318,15 +1068,11 @@ class TestDatabaseStatistics(TestMainBase):
     def test_database_statistics(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_database_statistics()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["database"].database_statistics.assert_called_once()
 
@@ -1341,15 +1087,11 @@ class TestDatabaseIntegrity(TestMainBase):
     def test_database_integrity(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         result = main.run_database_check()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["database"].check_database_integrity.assert_called_once()
 
@@ -1364,40 +1106,21 @@ class TestFullPipeline(TestMainBase):
     def test_pipeline_success(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         pdf_path = self.temp_path / "manual.pdf"
-
-        pdf_path.write_bytes(
-            b"%PDF-test"
-        )
+        pdf_path.write_bytes(b"%PDF-test")
 
         parsed_dir = self.temp_path / "parsed"
-
         extracted_dir = self.temp_path / "extracted"
-
         quality_dir = self.temp_path / "quality"
-
         candidate_file = self.temp_path / "candidates.json"
 
-        with patch.object(
-            main,
-            "PARSED_DIR",
-            parsed_dir
-        ):
+        with patch.object(main, "PARSED_DIR", parsed_dir):
 
-            with patch.object(
-                main,
-                "EXTRACTED_DIR",
-                extracted_dir
-            ):
+            with patch.object(main, "EXTRACTED_DIR", extracted_dir):
 
-                with patch.object(
-                    main,
-                    "QUALITY_DIR",
-                    quality_dir
-                ):
+                with patch.object(main, "QUALITY_DIR", quality_dir):
 
                     with patch.object(
                         main,
@@ -1406,21 +1129,13 @@ class TestFullPipeline(TestMainBase):
                     ):
 
                         result = main.run_pipeline(
-
                             pdf_path=pdf_path,
-
                             brand="INVT",
-
                             series="GD200A",
-
                             model="GD200A-4T"
-
                         )
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["parser"].parse_pdf.assert_called_once()
 
@@ -1430,16 +1145,11 @@ class TestFullPipeline(TestMainBase):
 
         modules["review"].list_pending.assert_called_once()
 
-        self.assertTrue(
-            candidate_file.exists()
-        )
+        self.assertTrue(candidate_file.exists())
 
         data = main.load_json(candidate_file)
 
-        self.assertEqual(
-            len(data["records"]),
-            1
-        )
+        self.assertEqual(len(data["records"]), 1)
 
         self.assertFalse(
             data["quality_control"]["automatic_approval"]
@@ -1449,35 +1159,27 @@ class TestFullPipeline(TestMainBase):
             data["quality_control"]["database_import_allowed"]
         )
 
-        # Pipeline 不得自动执行数据库导入
         modules["database"].import_approved_parameters.assert_not_called()
 
     @patch.object(main, "load_project_modules")
     def test_pipeline_requires_pdf(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with self.assertRaises(FileNotFoundError):
 
             main.run_pipeline(
-
                 pdf_path=self.temp_path / "missing.pdf",
-
                 brand="INVT",
-
                 series="GD200A",
-
                 model="GD200A-4T"
-
             )
 
     @patch.object(main, "load_project_modules")
     def test_pipeline_rejects_non_pdf(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         file_path = self.temp_path / "manual.txt"
@@ -1490,42 +1192,28 @@ class TestFullPipeline(TestMainBase):
         with self.assertRaises(ValueError):
 
             main.run_pipeline(
-
                 pdf_path=file_path,
-
                 brand="INVT",
-
                 series="GD200A",
-
                 model="GD200A-4T"
-
             )
 
     @patch.object(main, "load_project_modules")
     def test_pipeline_requires_model_information(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         pdf_path = self.temp_path / "manual.pdf"
-
-        pdf_path.write_bytes(
-            b"%PDF-test"
-        )
+        pdf_path.write_bytes(b"%PDF-test")
 
         with self.assertRaises(ValueError):
 
             main.run_pipeline(
-
                 pdf_path=pdf_path,
-
                 brand="INVT",
-
                 series="GD200A",
-
                 model=""
-
             )
 
         modules["parser"].parse_pdf.assert_not_called()
@@ -1541,7 +1229,6 @@ class TestLegacyWorkflow(TestMainBase):
     def test_workflow_without_candidate_file(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         with patch.object(
@@ -1552,10 +1239,7 @@ class TestLegacyWorkflow(TestMainBase):
 
             result = main.run_workflow()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["review"].generate_review_report.assert_called_once()
 
@@ -1563,7 +1247,6 @@ class TestLegacyWorkflow(TestMainBase):
     def test_workflow_with_candidate_file(self, mock_loader):
 
         modules = self.make_modules()
-
         mock_loader.return_value = modules
 
         candidate_file = self.temp_path / "candidates.json"
@@ -1583,10 +1266,7 @@ class TestLegacyWorkflow(TestMainBase):
 
             result = main.run_workflow()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         modules["quality"].audit_file.assert_called_once()
 
@@ -1605,10 +1285,7 @@ class TestCommandLineParser(TestMainBase):
             "status"
         ])
 
-        self.assertEqual(
-            args.command,
-            "status"
-        )
+        self.assertEqual(args.command, "status")
 
     def test_sources_command(self):
 
@@ -1616,10 +1293,7 @@ class TestCommandLineParser(TestMainBase):
             "sources"
         ])
 
-        self.assertEqual(
-            args.command,
-            "sources"
-        )
+        self.assertEqual(args.command, "sources")
 
     def test_collect_command(self):
 
@@ -1631,15 +1305,8 @@ class TestCommandLineParser(TestMainBase):
             "GD200A"
         ])
 
-        self.assertEqual(
-            args.command,
-            "collect"
-        )
-
-        self.assertEqual(
-            args.model,
-            "GD200A"
-        )
+        self.assertEqual(args.command, "collect")
+        self.assertEqual(args.model, "GD200A")
 
     def test_pipeline_command(self):
 
@@ -1654,15 +1321,8 @@ class TestCommandLineParser(TestMainBase):
             "GD200A-4T"
         ])
 
-        self.assertEqual(
-            args.command,
-            "pipeline"
-        )
-
-        self.assertEqual(
-            args.model,
-            "GD200A-4T"
-        )
+        self.assertEqual(args.command, "pipeline")
+        self.assertEqual(args.model, "GD200A-4T")
 
     def test_review_command(self):
 
@@ -1678,15 +1338,8 @@ class TestCommandLineParser(TestMainBase):
             "测试"
         ])
 
-        self.assertEqual(
-            args.command,
-            "review"
-        )
-
-        self.assertEqual(
-            args.action,
-            "reject"
-        )
+        self.assertEqual(args.command, "review")
+        self.assertEqual(args.action, "reject")
 
     def test_import_approved_command(self):
 
@@ -1694,10 +1347,7 @@ class TestCommandLineParser(TestMainBase):
             "import-approved"
         ])
 
-        self.assertEqual(
-            args.command,
-            "import-approved"
-        )
+        self.assertEqual(args.command, "import-approved")
 
     def test_missing_required_model_argument(self):
 
@@ -1736,20 +1386,13 @@ class TestMainEntry(TestMainBase):
 
             result = main.main()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
         mock_directories.assert_called_once()
-
         mock_status.assert_called_once()
 
     @patch.object(main, "ensure_directories")
-    def test_main_without_command(
-        self,
-        mock_directories
-    ):
+    def test_main_without_command(self, mock_directories):
 
         with patch.object(
             sys,
@@ -1759,10 +1402,7 @@ class TestMainEntry(TestMainBase):
 
             result = main.main()
 
-        self.assertEqual(
-            result,
-            0
-        )
+        self.assertEqual(result, 0)
 
 
 # ============================================================
@@ -1770,5 +1410,4 @@ class TestMainEntry(TestMainBase):
 # ============================================================
 
 if __name__ == "__main__":
-
     unittest.main(verbosity=2)

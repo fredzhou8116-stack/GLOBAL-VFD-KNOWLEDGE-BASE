@@ -882,15 +882,30 @@ class TestParameterExtraction(TestMainBase):
     @patch.object(main, "load_project_modules")
     def test_extract_requires_device_information(self, mock_loader):
 
+       
+    @patch.object(main, "load_project_modules")
+    def test_extract_requires_device_information(self, mock_loader):
+
         modules = self.make_modules()
 
         mock_loader.return_value = modules
 
+        # 创建真实存在的临时 JSON 文件
+        parsed_file = self.temp_path / "parsed.json"
+
+        main.save_json(
+            parsed_file,
+            {
+                "document_id": "document-001"
+            }
+        )
+
+        # 系列信息为空，应该触发 ValueError
         with self.assertRaises(ValueError):
 
             main.run_extract(
 
-                input_path="parsed.json",
+                input_path=parsed_file,
 
                 brand="INVT",
 
@@ -900,9 +915,9 @@ class TestParameterExtraction(TestMainBase):
 
             )
 
+        # 参数提取器不应该被调用
         modules["extractor"].extract_from_parsed_document.assert_not_called()
 
-    @patch.object(main, "load_project_modules")
     def test_extract_missing_file(self, mock_loader):
 
         modules = self.make_modules()

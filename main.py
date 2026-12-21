@@ -1,87 +1,131 @@
 
 # ============================================================
 # GLOBAL VFD KNOWLEDGE BASE
-# MAIN PROGRAM
-# VERSION: V1.0
-#
-# Main functions:
-# 1. Unified project entry
-# 2. Parameter quality audit
-# 3. Human review management
-# 4. Approved parameter export
-# 5. Official database import
-# 6. Database search / statistics / integrity check
-# 7. Workflow reports and logging
-#
-# SECURITY:
-# - No automatic approval
-# - No unreviewed database import
-# - No automatic document downloads
-# - Human review is mandatory
+# MAIN PROGRAM V1.1
+# 全球变频器参数资料库主程序
 # ============================================================
 
 import argparse
 import json
 import logging
+import re
 import sys
 
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 # ============================================================
-# PROJECT CONFIGURATION
+# 1. PROJECT CONFIGURATION
 # ============================================================
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 
 PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
-VERSION = "1.0"
+VERSION = "V1.1"
 
-REPORT_DIR = PROJECT_ROOT / "reports"
-LOG_DIR = REPORT_DIR / "logs"
+ROOT_DIR = Path(__file__).resolve().parent
 
-CANDIDATE_FILE = REPORT_DIR / "parameter_candidates.json"
+DATABASE_DIR = ROOT_DIR / "database"
+MANUALS_DIR = ROOT_DIR / "manuals"
+REPORTS_DIR = ROOT_DIR / "reports"
 
-MAIN_REPORT_FILE = REPORT_DIR / "main_workflow_report.json"
-LOG_FILE = LOG_DIR / "main.log"
+TASK_DIR = REPORTS_DIR / "collection_tasks"
+PARSED_DIR = REPORTS_DIR / "parsed_documents"
+EXTRACTED_DIR = REPORTS_DIR / "extracted_parameters"
+QUALITY_DIR = REPORTS_DIR / "quality_checks"
+
+DEFAULT_CANDIDATE_FILE = (
+    REPORTS_DIR / "parameter_candidates.json"
+)
+
+LOG_FILE = REPORTS_DIR / "main.log"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s"
+)
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
-# DIRECTORY AND LOGGING
+# 2. COMMON UTILITIES
 # ============================================================
 
 def current_time():
-    return datetime.now(timezone.utc).isoformat()
+
+    return datetime.now(
+        timezone.utc
+    ).isoformat()
 
 
 def ensure_directories():
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+    directories = [
+        DATABASE_DIR,
+        MANUALS_DIR,
+        REPORTS_DIR,
+        TASK_DIR,
+        PARSED_DIR,
+        EXTRACTED_DIR,
+        QUALITY_DIR
+    ]
+
+    for directory in directories:
+
+        directory.mkdir(
+            parents=True,
+            exist_ok=True
+        )
 
 
-def setup_logging():
-    ensure_directories()
+def save_json(path, data):
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        handlers=[
-            logging.FileHandler(
-                LOG_FILE,
-                encoding="utf-8"
-            ),
-            logging.StreamHandler(sys.stdout)
-        ],
-        force=True
+    path = Path(path)
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True
     )
 
+    temp_path = path.with_suffix(
+        path.suffix + ".tmp"
+    )
 
-# ============================================================
-# OUTPUT UTILITIES
-# ============================================================
+    with open(
+        temp_path,
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    temp_path.replace(path)
+
+
+def load_json(path, default=None):
+
+    path = Path(path)
+
+    if not path.exists():
+
+        return default
+
+    with open(
+        path,
+        "r",
+        encoding="utf-8"
+    ) as file:
+
+        return json.load(file)
+
 
 def print_json(data):
+
     print(
         json.dumps(
             data,
@@ -92,62 +136,45 @@ def print_json(data):
     )
 
 
-def save_json(path, data):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+def safe_name(value):
 
-    temporary_path = path.with_suffix(
-        path.suffix + ".tmp"
+    value = str(value or "unknown").strip()
+
+    value = re.sub(
+        r'[\\/:*?"<>|]+',
+        "_",
+        value
     )
 
-    with temporary_path.open(
-        "w",
-        encoding="utf-8"
-    ) as file:
-        json.dump(
-            data,
-            file,
-            ensure_ascii=False,
-            indent=2,
-            default=str
-        )
+    value = re.sub(
+        r"\s+",
+        "_",
+        value
+    )
 
-    temporary_path.replace(path)
-
-
-def load_json(path):
-    path = Path(path)
-
-    if not path.exists():
-        raise FileNotFoundError(
-            f"找不到文件: {path}"
-        )
-
-    with path.open(
-        "r",
-        encoding="utf-8"
-    ) as file:
-        return json.load(file)
+    return value[:100] or "unknown"
 
 
 # ============================================================
-# MODULE LOADING
+# 3. LOAD PROJECT MODULES
 # ============================================================
 
 def load_project_modules():
 
-    try:
-        from processors import parameter_quality_checker
-        from processors import parameter_review_manager
-        from processors import parameter_database_manager
+    from collectors import official_sources
+    from collectors import pdf_downloader
+    from collectors import document_parser
+    from collectors import parameter_extractor
 
-    except Exception as exc:
-        raise RuntimeError(
-            "项目管理模块加载失败，请检查 processors 目录及 "
-            f"__init__.py 文件: {exc}"
-        ) from exc
+    from processors import parameter_quality_checker
+    from processors import parameter_review_manager
+    from processors import parameter_database_manager
 
     return {
+        "sources": official_sources,
+        "downloader": pdf_downloader,
+        "parser": document_parser,
+        "extractor": parameter_extractor,
         "quality": parameter_quality_checker,
         "review": parameter_review_manager,
         "database": parameter_database_manager
@@ -155,92 +182,691 @@ def load_project_modules():
 
 
 # ============================================================
-# PROJECT STATUS
+# 4. PROJECT STATUS
 # ============================================================
 
 def project_status():
 
-    modules = load_project_modules()
+    required_files = [
 
-    status = {
-        "project": PROJECT_NAME,
-        "version": VERSION,
-        "checked_at": current_time(),
-        "modules": {},
-        "files": {},
-        "security": {
-            "automatic_approval": False,
-            "manual_review_required": True,
-            "unreviewed_database_import": False
-        }
-    }
+        "main.py",
+        "config.py",
+        "requirements.txt",
 
-    for name, module in modules.items():
-        status["modules"][name] = {
-            "loaded": module is not None
-        }
+        "collectors/official_sources.py",
+        "collectors/pdf_downloader.py",
+        "collectors/document_parser.py",
+        "collectors/parameter_extractor.py",
 
-    important_files = [
-        PROJECT_ROOT / "config.py",
-        PROJECT_ROOT / "requirements.txt",
-        PROJECT_ROOT / "database" / "brands.json",
-        PROJECT_ROOT / "database" / "models.json",
-        PROJECT_ROOT / "database" / "parameters.json",
-        PROJECT_ROOT / "database" / "fault_codes.json",
-        PROJECT_ROOT / "database" / "commissioning.json",
-        PROJECT_ROOT / "database" / "parameter_mapping.json"
+        "processors/data_validator.py",
+        "processors/parameter_quality_checker.py",
+        "processors/parameter_review_manager.py",
+        "processors/parameter_database_manager.py",
+
+        "database/brands.json",
+        "database/models.json",
+        "database/parameters.json",
+        "database/fault_codes.json",
+        "database/commissioning.json",
+        "database/parameter_mapping.json"
+
     ]
 
-    for path in important_files:
-        status["files"][str(path.relative_to(PROJECT_ROOT))] = (
-            path.exists()
+    results = []
+
+    for relative_path in required_files:
+
+        file_path = ROOT_DIR / relative_path
+
+        results.append({
+
+            "file": relative_path,
+
+            "exists": file_path.exists()
+
+        })
+
+    existing = sum(
+        1 for item in results
+        if item["exists"]
+    )
+
+    return {
+
+        "project": PROJECT_NAME,
+
+        "version": VERSION,
+
+        "checked_at": current_time(),
+
+        "file_count": len(results),
+
+        "existing_files": existing,
+
+        "missing_files": len(results) - existing,
+
+        "files": results
+
+    }
+
+
+# ============================================================
+# 5. OFFICIAL SOURCE MANAGEMENT
+# ============================================================
+
+def run_sources():
+
+    modules = load_project_modules()
+
+    source_module = modules["sources"]
+
+    print("=" * 60)
+    print("OFFICIAL SOURCES")
+    print("=" * 60)
+
+    for brand_code in source_module.get_all_brands():
+
+        source = source_module.get_brand_source(
+            brand_code
         )
 
-    return status
+        print(
+            brand_code,
+            "|",
+            source["brand_name"],
+            "|",
+            source["download_url"]
+        )
+
+    print("=" * 60)
+
+    return 0
+
+
+def run_source_check():
+
+    modules = load_project_modules()
+
+    errors = modules["sources"].validate_sources()
+
+    if errors:
+
+        print("官方来源配置检查失败：")
+
+        for error in errors:
+
+            print("[ERROR]", error)
+
+        return 1
+
+    print("官方来源配置检查通过")
+
+    return 0
 
 
 # ============================================================
-# PARAMETER QUALITY AUDIT
+# 6. COLLECTION TASK MANAGEMENT
 # ============================================================
 
-def run_quality_audit(
-    input_file=None,
-    output_file=None
+def create_collection_task(
+    brand,
+    series=None,
+    model=None
 ):
 
     modules = load_project_modules()
-    quality = modules["quality"]
 
-    input_path = Path(
-        input_file or CANDIDATE_FILE
-    )
+    source_module = modules["sources"]
 
-    if not input_path.exists():
-        raise FileNotFoundError(
-            f"参数候选文件不存在: {input_path}"
+    brand = brand.upper().strip()
+
+    if brand not in source_module.get_all_brands():
+
+        raise ValueError(
+            f"未配置品牌：{brand}"
         )
 
-    output_path = Path(
-        output_file
-        or REPORT_DIR / "parameter_quality_report.json"
+    if not model:
+
+        raise ValueError(
+            "必须指定具体型号，才能创建正式采集任务"
+        )
+
+    task = source_module.create_collection_task(
+        brand,
+        model
     )
 
-    logging.info("开始参数质量检查")
-    logging.info("输入文件: %s", input_path)
+    if not task:
 
-    report = quality.audit_file(
-        input_path=str(input_path),
-        output_path=str(output_path)
+        raise ValueError(
+            "创建采集任务失败"
+        )
+
+    task["series"] = series
+
+    task["model_name"] = model
+
+    task["task_id"] = (
+        datetime.now(
+            timezone.utc
+        ).strftime("%Y%m%d%H%M%S")
+        + "_"
+        + brand
+        + "_"
+        + safe_name(model)
     )
 
-    logging.info("参数质量检查完成")
-    logging.info("质量报告: %s", output_path)
+    task["created_at"] = current_time()
 
-    return report
+    task["task_status"] = "pending"
+
+    task["safety"] = {
+
+        "model_required": True,
+
+        "official_source_only": True,
+
+        "manual_verification_required": True,
+
+        "automatic_database_import": False
+
+    }
+
+    output_path = (
+        TASK_DIR
+        / (
+            safe_name(task["task_id"])
+            + ".json"
+        )
+    )
+
+    save_json(
+        output_path,
+        task
+    )
+
+    print("采集任务创建成功：")
+
+    print_json(task)
+
+    print("任务文件：", output_path)
+
+    return 0
 
 
 # ============================================================
-# HUMAN REVIEW QUEUE
+# 7. OFFICIAL PDF DISCOVERY
+# ============================================================
+
+def run_discover(brand):
+
+    modules = load_project_modules()
+
+    source_module = modules["sources"]
+
+    downloader = modules["downloader"]
+
+    brand = brand.upper().strip()
+
+    if brand not in source_module.get_all_brands():
+
+        raise ValueError(
+            f"未配置品牌：{brand}"
+        )
+
+    links = downloader.discover_pdf_links(
+        brand
+    )
+
+    output = {
+
+        "project": PROJECT_NAME,
+
+        "version": VERSION,
+
+        "brand_code": brand,
+
+        "discovered_at": current_time(),
+
+        "total": len(links),
+
+        "downloaded": False,
+
+        "links": links
+
+    }
+
+    output_path = (
+        REPORTS_DIR
+        / "discovered_sources"
+        / f"{brand}_pdf_links.json"
+    )
+
+    save_json(
+        output_path,
+        output
+    )
+
+    print("PDF 资料发现完成")
+
+    print("发现数量：", len(links))
+
+    print("结果文件：", output_path)
+
+    print_json(output)
+
+    return 0
+
+
+# ============================================================
+# 8. MODEL-RESTRICTED PDF DOWNLOAD
+# ============================================================
+
+def run_collect(
+    brand,
+    model,
+    max_files=20
+):
+
+    modules = load_project_modules()
+
+    source_module = modules["sources"]
+
+    downloader = modules["downloader"]
+
+    brand = brand.upper().strip()
+
+    if brand not in source_module.get_all_brands():
+
+        raise ValueError(
+            f"未配置品牌：{brand}"
+        )
+
+    if not model or not model.strip():
+
+        raise ValueError(
+            "必须提供具体型号，禁止无型号批量下载"
+        )
+
+    model = model.strip()
+
+    # 先发现官方 PDF 链接
+    links = downloader.discover_pdf_links(
+        brand
+    )
+
+    # 仅保留标题或 URL 中明确包含型号关键词的链接
+    model_key = model.lower()
+
+    matched_links = []
+
+    for item in links:
+
+        title = str(
+            item.get("title") or ""
+        ).lower()
+
+        url = str(
+            item.get("url") or ""
+        ).lower()
+
+        if model_key in title or model_key in url:
+
+            matched_links.append(item)
+
+    if not matched_links:
+
+        print(
+            f"没有发现标题或 URL 明确匹配型号 {model} 的 PDF。"
+        )
+
+        print(
+            "本次不下载任何文件，请检查官方资料入口或型号关键词。"
+        )
+
+        return 0
+
+    manifest = downloader.load_manifest()
+
+    results = []
+
+    for item in matched_links[:max_files]:
+
+        result = downloader.download_pdf(
+
+            brand_code=brand,
+
+            model_name=model,
+
+            pdf_url=item["url"],
+
+            title=item.get("title", ""),
+
+            manifest=manifest
+
+        )
+
+        results.append({
+
+            "brand_code": brand,
+
+            "model_name": model,
+
+            "url": item["url"],
+
+            "status": result.get("status"),
+
+            "reason": result.get("reason"),
+
+            "record": result.get("record"),
+
+            "sha256": result.get("sha256")
+
+        })
+
+        # 下载器成功时会保存 manifest
+        manifest = downloader.load_manifest()
+
+    # 修复原下载器报告函数中的全局变量缺失
+    downloader.PROJECT_NAME = PROJECT_NAME
+
+    downloader.VERSION = VERSION
+
+    downloader.save_report(results)
+
+    success_count = sum(
+        1 for item in results
+        if item["status"] == "success"
+    )
+
+    print("=" * 60)
+
+    print("PDF 下载任务完成")
+
+    print("品牌：", brand)
+
+    print("型号：", model)
+
+    print("匹配数量：", len(matched_links))
+
+    print("成功数量：", success_count)
+
+    print("报告：", REPORTS_DIR / "download_report.json")
+
+    print("=" * 60)
+
+    return 0
+
+
+# ============================================================
+# 9. PDF DOCUMENT PARSING
+# ============================================================
+
+def run_parse(
+    input_path,
+    output_dir=None
+):
+
+    modules = load_project_modules()
+
+    parser_module = modules["parser"]
+
+    input_path = Path(input_path)
+
+    if not input_path.exists():
+
+        raise FileNotFoundError(
+            f"输入路径不存在：{input_path}"
+        )
+
+    if input_path.is_file():
+
+        output_path = None
+
+        if output_dir:
+
+            output_dir = Path(output_dir)
+
+            output_path = (
+                output_dir
+                / (
+                    safe_name(input_path.stem)
+                    + "_parsed.json"
+                )
+            )
+
+        result = parser_module.parse_pdf(
+            input_path,
+            output_path
+        )
+
+        print("PDF 解析完成")
+
+        print_json({
+
+            "document_id": result["document_id"],
+
+            "file": result["file"]["file_name"],
+
+            "page_count": result["statistics"]["page_count"],
+
+            "table_page_count": result["statistics"]["table_page_count"],
+
+            "quality": result["quality"]
+
+        })
+
+        return 0
+
+    if input_path.is_dir():
+
+        results = parser_module.parse_directory(
+            input_path,
+            output_dir
+        )
+
+        print("批量 PDF 解析完成")
+
+        print_json(results)
+
+        return 0
+
+    raise ValueError(
+        "输入路径必须是 PDF 文件或目录"
+    )
+
+
+# ============================================================
+# 10. PARAMETER EXTRACTION
+# ============================================================
+
+def run_extract(
+    input_path,
+    brand,
+    series,
+    model,
+    output_path=None
+):
+
+    modules = load_project_modules()
+
+    extractor = modules["extractor"]
+
+    input_path = Path(input_path)
+
+    if not input_path.exists():
+
+        raise FileNotFoundError(
+            f"解析 JSON 不存在：{input_path}"
+        )
+
+    if not brand or not series or not model:
+
+        raise ValueError(
+            "提取参数必须指定品牌、系列和具体型号"
+        )
+
+    brand = brand.upper().strip()
+
+    output = None
+
+    if output_path:
+
+        output = Path(output_path)
+
+    else:
+
+        output = (
+            EXTRACTED_DIR
+            / (
+                safe_name(model)
+                + "_parameters.json"
+            )
+        )
+
+    result = extractor.extract_from_parsed_document(
+
+        input_path=input_path,
+
+        output_path=output,
+
+        brand=brand,
+
+        series=series,
+
+        model=model
+
+    )
+
+    candidates = result.get(
+        "parameters",
+        []
+    )
+
+    # 统一保存人工审核模块需要的 records 格式
+    candidate_data = {
+
+        "version": VERSION,
+
+        "source_document": result.get(
+            "source_document",
+            {}
+        ),
+
+        "device": result.get(
+            "device",
+            {}
+        ),
+
+        "statistics": result.get(
+            "statistics",
+            {}
+        ),
+
+        "records": candidates,
+
+        "quality_control": {
+
+            "automatic_approval": False,
+
+            "manual_verification_required": True,
+
+            "database_import_allowed": False
+
+        },
+
+        "created_at": current_time()
+
+    }
+
+    candidate_path = DEFAULT_CANDIDATE_FILE
+
+    save_json(
+        candidate_path,
+        candidate_data
+    )
+
+    print("=" * 60)
+
+    print("参数提取完成")
+
+    print("品牌：", brand)
+
+    print("系列：", series)
+
+    print("型号：", model)
+
+    print("参数候选数量：", len(candidates))
+
+    print("提取结果：", output)
+
+    print("审核候选文件：", candidate_path)
+
+    print("=" * 60)
+
+    return 0
+
+
+# ============================================================
+# 11. PARAMETER QUALITY AUDIT
+# ============================================================
+
+def run_quality_audit(
+    input_path,
+    output_path=None
+):
+
+    modules = load_project_modules()
+
+    checker = modules["quality"]
+
+    input_path = Path(input_path)
+
+    if not input_path.exists():
+
+        raise FileNotFoundError(
+            f"质量检查输入文件不存在：{input_path}"
+        )
+
+    if output_path is None:
+
+        output_path = (
+            QUALITY_DIR
+            / (
+                safe_name(input_path.stem)
+                + "_quality_report.json"
+            )
+        )
+
+    result = checker.audit_file(
+
+        input_path=str(input_path),
+
+        output_path=str(output_path)
+
+    )
+
+    print("质量检查完成")
+
+    print("输入文件：", input_path)
+
+    print("检查报告：", output_path)
+
+    if isinstance(result, dict):
+
+        print_json(
+            result.get(
+                "statistics",
+                result
+            )
+        )
+
+    return 0
+
+
+# ============================================================
+# 12. BUILD HUMAN REVIEW QUEUE
 # ============================================================
 
 def run_pending_review(
@@ -251,354 +877,689 @@ def run_pending_review(
 ):
 
     modules = load_project_modules()
+
     review = modules["review"]
 
-    records = review.list_pending(
-        candidate_file=candidate_file,
+    if candidate_file is None:
+
+        candidate_file = DEFAULT_CANDIDATE_FILE
+
+    pending = review.list_pending(
+
+        candidate_file=str(candidate_file),
+
         brand=brand,
+
         series=series,
+
         model=model
+
     )
 
-    result = {
-        "generated_at": current_time(),
-        "total_pending": len(records),
-        "automatic_approval": False,
-        "records": [
-            {
-                "review_id": item.get("review_id"),
-                "brand": item.get("brand"),
-                "series": item.get("series"),
-                "model": item.get("model"),
-                "parameter_code": item.get("parameter_code"),
-                "parameter_name": item.get("parameter_name"),
-                "review_status": item.get("review_status")
-            }
-            for item in records
-        ]
-    }
+    print("=" * 60)
 
-    logging.info(
-        "待人工审核参数数量: %s",
-        len(records)
-    )
+    print("人工审核队列")
 
-    return result
+    print("待审核数量：", len(pending))
+
+    print("=" * 60)
+
+    print_json(pending)
+
+    return 0
 
 
 # ============================================================
-# HUMAN REVIEW ACTION
+# 13. HUMAN REVIEW ACTION
 # ============================================================
 
-def run_review_action(args):
+def run_review_action(
+    review_id,
+    action,
+    reviewer,
+    review_notes,
+    candidate_file=None,
+    source_url=None,
+    manual_version=None,
+    page_number=None,
+    document_sha256=None,
+    verified=False
+):
 
     modules = load_project_modules()
+
     review = modules["review"]
 
-    action = review.review_parameter(
-        review_id=args.review_id,
-        action=args.action,
-        reviewer=args.reviewer,
-        review_notes=args.notes,
-        candidate_file=args.candidate_file,
-        source_url=args.source_url,
-        manual_version=args.manual_version,
-        page_number=args.page_number,
-        document_sha256=args.document_sha256,
-        verified_against_official_manual=(
-            args.verified_official_manual
+    if not review_id:
+
+        raise ValueError(
+            "必须指定 review_id"
         )
+
+    if not reviewer:
+
+        raise ValueError(
+            "必须指定审核人"
+        )
+
+    if not review_notes:
+
+        raise ValueError(
+            "必须填写审核意见"
+        )
+
+    result = review.review_parameter(
+
+        review_id=review_id,
+
+        action=action,
+
+        reviewer=reviewer,
+
+        review_notes=review_notes,
+
+        candidate_file=candidate_file,
+
+        source_url=source_url,
+
+        manual_version=manual_version,
+
+        page_number=page_number,
+
+        document_sha256=document_sha256,
+
+        verified_against_official_manual=verified
+
     )
 
-    logging.info(
-        "人工审核完成: %s",
-        args.review_id
-    )
+    print("人工审核操作完成")
 
-    return {
-        "success": True,
-        "review_id": action.get("review_id"),
-        "review_status": action.get("review_status"),
-        "approved": action.get("approved"),
-        "automatic_approval": False
-    }
+    print_json(result)
+
+    return 0
 
 
 # ============================================================
-# REVIEW REPORT
+# 14. REVIEW REPORT
 # ============================================================
 
 def run_review_report():
 
     modules = load_project_modules()
-    review = modules["review"]
 
-    report = review.generate_review_report()
+    result = modules["review"].generate_review_report()
 
-    logging.info("人工审核报告已生成")
+    print("审核报告生成完成")
 
-    return report
+    print_json(result)
+
+    return 0
 
 
 # ============================================================
-# EXPORT APPROVED PARAMETERS
+# 15. EXPORT APPROVED PARAMETERS
 # ============================================================
 
-def run_export_approved(output_file=None):
+def run_export_approved(
+    output_file=None,
+    merge_into_database=False
+):
 
     modules = load_project_modules()
-    review = modules["review"]
 
-    result = review.export_approved_parameters(
+    result = modules["review"].export_approved_parameters(
+
         output_file=output_file,
-        merge_into_database=False
+
+        merge_into_database=merge_into_database
+
     )
 
-    logging.info(
-        "已导出人工批准参数: %s",
-        result.get("total", 0)
-    )
+    print("已批准参数导出完成")
 
-    return result
+    print_json(result)
+
+    return 0
 
 
 # ============================================================
-# IMPORT APPROVED PARAMETERS
+# 16. IMPORT APPROVED PARAMETERS
 # ============================================================
 
 def run_database_import():
 
     modules = load_project_modules()
-    database = modules["database"]
 
-    logging.info("开始正式数据库导入")
-    logging.info("只允许导入人工审核通过且证据完整的参数")
+    result = modules["database"].import_approved_parameters()
 
-    result = database.import_approved_parameters()
+    print("正式数据库导入操作完成")
 
-    logging.info(
-        "正式入库完成，新增记录: %s",
-        result.get("imported", 0)
-    )
+    print_json(result)
 
-    return result
+    return 0
 
 
 # ============================================================
-# DATABASE SEARCH
+# 17. DATABASE SEARCH
 # ============================================================
 
-def run_database_search(args):
+def run_database_search(
+    brand=None,
+    series=None,
+    model=None,
+    parameter_code=None,
+    keyword=None
+):
 
     modules = load_project_modules()
-    database = modules["database"]
 
-    records = database.search_parameters(
-        brand=args.brand,
-        series=args.series,
-        model=args.model,
-        parameter_code=args.code,
-        keyword=args.keyword
+    results = modules["database"].search_parameters(
+
+        brand=brand,
+
+        series=series,
+
+        model=model,
+
+        parameter_code=parameter_code,
+
+        keyword=keyword
+
     )
 
-    return {
-        "generated_at": current_time(),
-        "total": len(records),
-        "records": records
-    }
+    print("查询结果：")
+
+    print_json(results)
+
+    return 0
 
 
 # ============================================================
-# DATABASE STATISTICS
+# 18. DATABASE STATISTICS
 # ============================================================
 
 def run_database_statistics():
 
     modules = load_project_modules()
-    database = modules["database"]
 
-    return database.database_statistics()
+    result = modules["database"].database_statistics()
+
+    print("数据库统计：")
+
+    print_json(result)
+
+    return 0
 
 
 # ============================================================
-# DATABASE INTEGRITY CHECK
+# 19. DATABASE INTEGRITY CHECK
 # ============================================================
 
 def run_database_check():
 
     modules = load_project_modules()
-    database = modules["database"]
 
-    report = database.check_database_integrity()
+    result = modules["database"].check_database_integrity()
 
-    if report.get("passed"):
-        logging.info("正式数据库完整性检查通过")
-    else:
-        logging.error(
-            "正式数据库检查发现 %s 个问题",
-            report.get("error_count", 0)
-        )
+    print("数据库完整性检查：")
 
-    return report
+    print_json(result)
+
+    return 0
 
 
 # ============================================================
-# MAIN WORKFLOW
+# 20. COMPLETE LOCAL PDF PIPELINE
+# ============================================================
+
+def run_pipeline(
+    pdf_path,
+    brand,
+    series,
+    model
+):
+
+    modules = load_project_modules()
+
+    parser_module = modules["parser"]
+
+    extractor = modules["extractor"]
+
+    checker = modules["quality"]
+
+    review = modules["review"]
+
+    pdf_path = Path(pdf_path)
+
+    if not pdf_path.exists() or not pdf_path.is_file():
+
+        raise FileNotFoundError(
+            f"PDF 文件不存在：{pdf_path}"
+        )
+
+    if pdf_path.suffix.lower() != ".pdf":
+
+        raise ValueError(
+            "pipeline 只接受 PDF 文件"
+        )
+
+    if not brand or not series or not model:
+
+        raise ValueError(
+            "pipeline 必须指定品牌、系列和具体型号"
+        )
+
+    brand = brand.upper().strip()
+
+    # --------------------------------------------------------
+    # STEP 1. PDF PARSING
+    # --------------------------------------------------------
+
+    parsed_output = (
+        PARSED_DIR
+        / (
+            safe_name(pdf_path.stem)
+            + "_parsed.json"
+        )
+    )
+
+    parsed = parser_module.parse_pdf(
+
+        pdf_path,
+
+        parsed_output
+
+    )
+
+    print("STEP 1：PDF 解析完成")
+
+    print(
+        "文档质量：",
+        parsed["quality"]["document_status"]
+    )
+
+    # --------------------------------------------------------
+    # STEP 2. PARAMETER EXTRACTION
+    # --------------------------------------------------------
+
+    extracted_output = (
+        EXTRACTED_DIR
+        / (
+            safe_name(model)
+            + "_parameters.json"
+        )
+    )
+
+    extracted = extractor.extract_from_parsed_document(
+
+        input_path=parsed_output,
+
+        output_path=extracted_output,
+
+        brand=brand,
+
+        series=series,
+
+        model=model
+
+    )
+
+    candidates = extracted.get(
+        "parameters",
+        []
+    )
+
+    print("STEP 2：参数提取完成")
+
+    print(
+        "候选数量：",
+        len(candidates)
+    )
+
+    # --------------------------------------------------------
+    # STEP 3. QUALITY AUDIT
+    # --------------------------------------------------------
+
+    quality_report_path = (
+        QUALITY_DIR
+        / (
+            safe_name(model)
+            + "_quality_report.json"
+        )
+    )
+
+    quality_report = checker.audit_file(
+
+        input_path=str(extracted_output),
+
+        output_path=str(quality_report_path)
+
+    )
+
+    print("STEP 3：参数质量检查完成")
+
+    # --------------------------------------------------------
+    # STEP 4. SAVE REVIEW CANDIDATES
+    # --------------------------------------------------------
+
+    candidate_data = {
+
+        "version": VERSION,
+
+        "source_document": extracted.get(
+            "source_document",
+            {}
+        ),
+
+        "device": extracted.get(
+            "device",
+            {}
+        ),
+
+        "records": candidates,
+
+        "quality_report": quality_report_path.as_posix(),
+
+        "quality_control": {
+
+            "automatic_approval": False,
+
+            "manual_verification_required": True,
+
+            "database_import_allowed": False
+
+        },
+
+        "created_at": current_time()
+
+    }
+
+    save_json(
+        DEFAULT_CANDIDATE_FILE,
+        candidate_data
+    )
+
+    print("STEP 4：审核候选记录保存完成")
+
+    # --------------------------------------------------------
+    # STEP 5. BUILD REVIEW QUEUE
+    # --------------------------------------------------------
+
+    pending = review.list_pending(
+
+        candidate_file=str(DEFAULT_CANDIDATE_FILE),
+
+        brand=brand,
+
+        series=series,
+
+        model=model
+
+    )
+
+    print("STEP 5：人工审核队列生成完成")
+
+    print("待审核数量：", len(pending))
+
+    print("=" * 60)
+
+    print("PIPELINE COMPLETED")
+
+    print("原始 PDF：", pdf_path)
+
+    print("解析文件：", parsed_output)
+
+    print("提取文件：", extracted_output)
+
+    print("质量报告：", quality_report_path)
+
+    print("审核候选：", DEFAULT_CANDIDATE_FILE)
+
+    print("注意：参数尚未批准，未写入正式数据库。")
+
+    print("=" * 60)
+
+    return 0
+
+
+# ============================================================
+# 21. LEGACY WORKFLOW
 # ============================================================
 
 def run_workflow(candidate_file=None):
 
-    """
-    Safe workflow:
+    ensure_directories()
 
-    1. Read existing extracted candidates
-    2. Run quality audit
-    3. Generate pending human review queue
-    4. Generate review report
+    if candidate_file is None:
 
-    IMPORTANT:
-    This workflow does not:
-    - Download documents
-    - Automatically approve parameters
-    - Import candidates into the official database
-    """
+        candidate_file = DEFAULT_CANDIDATE_FILE
+
+    candidate_file = Path(candidate_file)
 
     modules = load_project_modules()
 
-    candidate_path = Path(
-        candidate_file or CANDIDATE_FILE
-    )
+    review = modules["review"]
 
-    if not candidate_path.exists():
-        raise FileNotFoundError(
-            "没有找到参数候选文件。"
-            "请先完成资料解析和参数提取。"
-            f" 文件位置: {candidate_path}"
+    if candidate_file.exists():
+
+        run_quality_audit(
+            candidate_file
         )
 
-    logging.info("=" * 60)
-    logging.info("GLOBAL VFD KNOWLEDGE BASE WORKFLOW")
-    logging.info("=" * 60)
-
-    started_at = current_time()
-
-    result = {
-        "project": PROJECT_NAME,
-        "version": VERSION,
-        "started_at": started_at,
-        "candidate_file": str(candidate_path),
-        "stages": {},
-        "security": {
-            "automatic_approval": False,
-            "automatic_database_import": False,
-            "manual_review_required": True
-        }
-    }
-
-    # Stage 1: Quality audit
-
-    logging.info("阶段 1/3：参数质量检查")
-
-    quality_output = (
-        REPORT_DIR / "parameter_quality_report.json"
-    )
-
-    quality_report = modules["quality"].audit_file(
-        input_path=str(candidate_path),
-        output_path=str(quality_output)
-    )
-
-    result["stages"]["quality_audit"] = {
-        "success": True,
-        "report_file": str(quality_output),
-        "statistics": quality_report.get(
-            "statistics",
-            {}
+        run_pending_review(
+            candidate_file
         )
-    }
 
-    # Stage 2: Pending human review
+    else:
 
-    logging.info("阶段 2/3：建立人工审核队列")
+        print(
+            "尚无参数候选文件，跳过质量检查和审核队列。"
+        )
 
-    pending_records = modules["review"].list_pending(
-        candidate_file=str(candidate_path)
-    )
+    report = review.generate_review_report()
 
-    result["stages"]["human_review_queue"] = {
-        "success": True,
-        "pending_count": len(pending_records),
-        "automatic_approval": False
-    }
+    print("审核报告：")
 
-    # Stage 3: Review report
+    print_json(report)
 
-    logging.info("阶段 3/3：生成审核报告")
+    print("WORKFLOW COMPLETED")
 
-    review_report = (
-        modules["review"].generate_review_report()
-    )
-
-    result["stages"]["review_report"] = {
-        "success": True,
-        "total": review_report.get("total", 0),
-        "pending": review_report.get("pending", 0),
-        "approved": review_report.get("approved", 0),
-        "rejected": review_report.get("rejected", 0)
-    }
-
-    result["finished_at"] = current_time()
-
-    result["next_action"] = (
-        "请人工核对官方手册并审核参数。"
-        "只有审核通过且证据完整的参数才能正式入库。"
-    )
-
-    save_json(
-        MAIN_REPORT_FILE,
-        result
-    )
-
-    logging.info("=" * 60)
-    logging.info("工作流程完成")
-    logging.info("尚未执行自动批准或正式入库")
-    logging.info("主流程报告: %s", MAIN_REPORT_FILE)
-    logging.info("=" * 60)
-
-    return result
+    return 0
 
 
 # ============================================================
-# COMMAND LINE
+# 22. COMMAND LINE ARGUMENTS
 # ============================================================
 
 def build_parser():
 
     parser = argparse.ArgumentParser(
+
         description=(
-            "GLOBAL VFD KNOWLEDGE BASE "
-            "MAIN PROGRAM V1.0"
+            "GLOBAL VFD KNOWLEDGE BASE MAIN PROGRAM V1.1"
         )
+
     )
 
     parser.add_argument(
         "--version",
         action="version",
-        version=f"%(prog)s {VERSION}"
+        version=VERSION
     )
 
     subparsers = parser.add_subparsers(
         dest="command"
     )
 
-    # Status
+    # --------------------------------------------------------
+    # STATUS
+    # --------------------------------------------------------
 
     subparsers.add_parser(
         "status",
-        help="检查项目模块和文件状态"
+        help="检查项目文件状态"
     )
 
-    # Quality audit
+    # --------------------------------------------------------
+    # SOURCES
+    # --------------------------------------------------------
+
+    subparsers.add_parser(
+        "sources",
+        help="查看全部品牌官方资料来源"
+    )
+
+    # --------------------------------------------------------
+    # SOURCE CHECK
+    # --------------------------------------------------------
+
+    subparsers.add_parser(
+        "source-check",
+        help="检查官方来源配置"
+    )
+
+    # --------------------------------------------------------
+    # CREATE TASK
+    # --------------------------------------------------------
+
+    task_parser = subparsers.add_parser(
+        "create-task",
+        help="创建品牌型号资料采集任务"
+    )
+
+    task_parser.add_argument(
+        "--brand",
+        required=True
+    )
+
+    task_parser.add_argument(
+        "--series"
+    )
+
+    task_parser.add_argument(
+        "--model",
+        required=True
+    )
+
+    # --------------------------------------------------------
+    # DISCOVER
+    # --------------------------------------------------------
+
+    discover_parser = subparsers.add_parser(
+        "discover",
+        help="发现官方 PDF 资料"
+    )
+
+    discover_parser.add_argument(
+        "--brand",
+        required=True
+    )
+
+    # --------------------------------------------------------
+    # COLLECT
+    # --------------------------------------------------------
+
+    collect_parser = subparsers.add_parser(
+        "collect",
+        help="按具体型号下载官方 PDF"
+    )
+
+    collect_parser.add_argument(
+        "--brand",
+        required=True
+    )
+
+    collect_parser.add_argument(
+        "--model",
+        required=True
+    )
+
+    collect_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=20
+    )
+
+    # --------------------------------------------------------
+    # PARSE
+    # --------------------------------------------------------
+
+    parse_parser = subparsers.add_parser(
+        "parse",
+        help="解析 PDF 文件或目录"
+    )
+
+    parse_parser.add_argument(
+        "input"
+    )
+
+    parse_parser.add_argument(
+        "--output-dir"
+    )
+
+    # --------------------------------------------------------
+    # EXTRACT
+    # --------------------------------------------------------
+
+    extract_parser = subparsers.add_parser(
+        "extract",
+        help="提取参数候选"
+    )
+
+    extract_parser.add_argument(
+        "input"
+    )
+
+    extract_parser.add_argument(
+        "--brand",
+        required=True
+    )
+
+    extract_parser.add_argument(
+        "--series",
+        required=True
+    )
+
+    extract_parser.add_argument(
+        "--model",
+        required=True
+    )
+
+    extract_parser.add_argument(
+        "--output"
+    )
+
+    # --------------------------------------------------------
+    # PIPELINE
+    # --------------------------------------------------------
+
+    pipeline_parser = subparsers.add_parser(
+        "pipeline",
+        help="执行 PDF 解析、参数提取、质量检查和审核排队"
+    )
+
+    pipeline_parser.add_argument(
+        "pdf"
+    )
+
+    pipeline_parser.add_argument(
+        "--brand",
+        required=True
+    )
+
+    pipeline_parser.add_argument(
+        "--series",
+        required=True
+    )
+
+    pipeline_parser.add_argument(
+        "--model",
+        required=True
+    )
+
+    # --------------------------------------------------------
+    # AUDIT
+    # --------------------------------------------------------
 
     audit_parser = subparsers.add_parser(
         "audit",
@@ -606,24 +1567,24 @@ def build_parser():
     )
 
     audit_parser.add_argument(
-        "--input",
-        dest="input_file"
+        "input"
     )
 
     audit_parser.add_argument(
-        "--output",
-        dest="output_file"
+        "--output"
     )
 
-    # Pending review
+    # --------------------------------------------------------
+    # PENDING
+    # --------------------------------------------------------
 
     pending_parser = subparsers.add_parser(
         "pending",
-        help="查看待人工审核参数"
+        help="查看待审核参数"
     )
 
     pending_parser.add_argument(
-        "--candidate-file"
+        "--file"
     )
 
     pending_parser.add_argument(
@@ -638,15 +1599,17 @@ def build_parser():
         "--model"
     )
 
-    # Review action
+    # --------------------------------------------------------
+    # REVIEW
+    # --------------------------------------------------------
 
     review_parser = subparsers.add_parser(
         "review",
-        help="人工审核参数"
+        help="审核单条参数"
     )
 
     review_parser.add_argument(
-        "--review-id",
+        "--id",
         required=True
     )
 
@@ -671,7 +1634,7 @@ def build_parser():
     )
 
     review_parser.add_argument(
-        "--candidate-file"
+        "--file"
     )
 
     review_parser.add_argument(
@@ -692,180 +1655,351 @@ def build_parser():
     )
 
     review_parser.add_argument(
-        "--verified-official-manual",
+        "--verified",
         action="store_true"
     )
 
-    # Review report
+    # --------------------------------------------------------
+    # REVIEW REPORT
+    # --------------------------------------------------------
 
     subparsers.add_parser(
         "review-report",
-        help="生成审核统计报告"
+        help="生成审核报告"
     )
 
-    # Export approved records
+    # --------------------------------------------------------
+    # EXPORT APPROVED
+    # --------------------------------------------------------
 
     export_parser = subparsers.add_parser(
         "export-approved",
-        help="导出已人工批准的参数"
+        help="导出已批准参数"
     )
 
     export_parser.add_argument(
         "--output"
     )
 
-    # Import approved records
+    export_parser.add_argument(
+        "--merge-into-database",
+        action="store_true"
+    )
+
+    # --------------------------------------------------------
+    # IMPORT APPROVED
+    # --------------------------------------------------------
 
     subparsers.add_parser(
         "import-approved",
-        help="导入已审核批准的参数到正式数据库"
+        help="将已批准参数导入正式数据库"
     )
 
-    # Database search
+    # --------------------------------------------------------
+    # SEARCH
+    # --------------------------------------------------------
 
     search_parser = subparsers.add_parser(
         "search",
         help="查询正式参数数据库"
     )
 
-    search_parser.add_argument("--brand")
-    search_parser.add_argument("--series")
-    search_parser.add_argument("--model")
-    search_parser.add_argument("--code")
-    search_parser.add_argument("--keyword")
+    search_parser.add_argument(
+        "--brand"
+    )
 
-    # Database statistics
+    search_parser.add_argument(
+        "--series"
+    )
+
+    search_parser.add_argument(
+        "--model"
+    )
+
+    search_parser.add_argument(
+        "--code"
+    )
+
+    search_parser.add_argument(
+        "--keyword"
+    )
+
+    # --------------------------------------------------------
+    # STATS
+    # --------------------------------------------------------
 
     subparsers.add_parser(
         "stats",
-        help="正式数据库统计"
+        help="查看数据库统计"
     )
 
-    # Database integrity
+    # --------------------------------------------------------
+    # CHECK
+    # --------------------------------------------------------
 
     subparsers.add_parser(
         "check",
         help="检查正式数据库完整性"
     )
 
-    # Workflow
+    # --------------------------------------------------------
+    # WORKFLOW
+    # --------------------------------------------------------
 
     workflow_parser = subparsers.add_parser(
         "workflow",
-        help="执行质量检查和人工审核队列工作流"
+        help="执行原有审核工作流"
     )
 
     workflow_parser.add_argument(
-        "--candidate-file"
+        "--file"
     )
 
     return parser
 
 
 # ============================================================
-# MAIN ENTRY
+# 23. COMMAND DISPATCHER
 # ============================================================
 
 def main():
 
-    setup_logging()
+    ensure_directories()
 
     parser = build_parser()
 
     args = parser.parse_args()
 
     if not args.command:
+
         parser.print_help()
-        return
+
+        return 0
 
     try:
 
-        logging.info(
-            "%s V%s",
-            PROJECT_NAME,
-            VERSION
-        )
-
         if args.command == "status":
 
-            result = project_status()
-
-        elif args.command == "audit":
-
-            result = run_quality_audit(
-                input_file=args.input_file,
-                output_file=args.output_file
+            print_json(
+                project_status()
             )
 
-        elif args.command == "pending":
+            return 0
 
-            result = run_pending_review(
-                candidate_file=args.candidate_file,
+        if args.command == "sources":
+
+            return run_sources()
+
+        if args.command == "source-check":
+
+            return run_source_check()
+
+        if args.command == "create-task":
+
+            return create_collection_task(
+
                 brand=args.brand,
+
                 series=args.series,
+
                 model=args.model
+
             )
 
-        elif args.command == "review":
+        if args.command == "discover":
 
-            result = run_review_action(args)
-
-        elif args.command == "review-report":
-
-            result = run_review_report()
-
-        elif args.command == "export-approved":
-
-            result = run_export_approved(
-                output_file=args.output
+            return run_discover(
+                args.brand
             )
 
-        elif args.command == "import-approved":
+        if args.command == "collect":
 
-            result = run_database_import()
+            if args.max_files < 1:
 
-        elif args.command == "search":
+                raise ValueError(
+                    "max-files 必须大于 0"
+                )
 
-            result = run_database_search(args)
+            return run_collect(
 
-        elif args.command == "stats":
+                brand=args.brand,
 
-            result = run_database_statistics()
+                model=args.model,
 
-        elif args.command == "check":
+                max_files=args.max_files
 
-            result = run_database_check()
-
-        elif args.command == "workflow":
-
-            result = run_workflow(
-                candidate_file=args.candidate_file
             )
 
-        else:
+        if args.command == "parse":
 
-            parser.print_help()
-            return
+            return run_parse(
 
-        print_json(result)
+                input_path=args.input,
 
-    except Exception as exc:
+                output_dir=args.output_dir
 
-        logging.exception(
-            "程序执行失败: %s",
-            exc
+            )
+
+        if args.command == "extract":
+
+            return run_extract(
+
+                input_path=args.input,
+
+                brand=args.brand,
+
+                series=args.series,
+
+                model=args.model,
+
+                output_path=args.output
+
+            )
+
+        if args.command == "pipeline":
+
+            return run_pipeline(
+
+                pdf_path=args.pdf,
+
+                brand=args.brand,
+
+                series=args.series,
+
+                model=args.model
+
+            )
+
+        if args.command == "audit":
+
+            return run_quality_audit(
+
+                input_path=args.input,
+
+                output_path=args.output
+
+            )
+
+        if args.command == "pending":
+
+            return run_pending_review(
+
+                candidate_file=args.file,
+
+                brand=args.brand,
+
+                series=args.series,
+
+                model=args.model
+
+            )
+
+        if args.command == "review":
+
+            return run_review_action(
+
+                review_id=args.id,
+
+                action=args.action,
+
+                reviewer=args.reviewer,
+
+                review_notes=args.notes,
+
+                candidate_file=args.file,
+
+                source_url=args.source_url,
+
+                manual_version=args.manual_version,
+
+                page_number=args.page_number,
+
+                document_sha256=args.document_sha256,
+
+                verified=args.verified
+
+            )
+
+        if args.command == "review-report":
+
+            return run_review_report()
+
+        if args.command == "export-approved":
+
+            return run_export_approved(
+
+                output_file=args.output,
+
+                merge_into_database=args.merge_into_database
+
+            )
+
+        if args.command == "import-approved":
+
+            return run_database_import()
+
+        if args.command == "search":
+
+            return run_database_search(
+
+                brand=args.brand,
+
+                series=args.series,
+
+                model=args.model,
+
+                parameter_code=args.code,
+
+                keyword=args.keyword
+
+            )
+
+        if args.command == "stats":
+
+            return run_database_statistics()
+
+        if args.command == "check":
+
+            return run_database_check()
+
+        if args.command == "workflow":
+
+            return run_workflow(
+                candidate_file=args.file
+            )
+
+        parser.print_help()
+
+        return 0
+
+    except KeyboardInterrupt:
+
+        print(
+            "\n操作已由用户中断"
         )
 
-        error_result = {
-            "success": False,
-            "error": str(exc),
-            "time": current_time()
-        }
+        return 130
 
-        print_json(error_result)
+    except Exception as error:
 
-        sys.exit(1)
+        logger.exception(
+            "主程序运行失败"
+        )
 
+        print(
+            "\n[ERROR]",
+            str(error)
+        )
+
+        return 1
+
+
+# ============================================================
+# 24. PROGRAM ENTRY
+# ============================================================
 
 if __name__ == "__main__":
-    main()
+
+    raise SystemExit(
+        main()
+    )

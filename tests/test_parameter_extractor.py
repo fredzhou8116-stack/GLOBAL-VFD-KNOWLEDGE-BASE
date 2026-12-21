@@ -1,13 +1,20 @@
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PARAMETER EXTRACTOR TEST V1.0
+# PARAMETER EXTRACTOR TEST V1.1
 # =============================================
 
 import json
+import sys
 import tempfile
 import unittest
 
 from pathlib import Path
+
+# 确保 GitHub Actions 能找到项目根目录
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from collectors.parameter_extractor import (
     clean_text,
@@ -26,160 +33,80 @@ from collectors.parameter_extractor import (
 class TestParameterExtractor(unittest.TestCase):
 
     def setUp(self):
-
         self.document_hash = "a" * 64
 
-    # -----------------------------------------
-    # 1. 文本处理测试
-    # -----------------------------------------
-
     def test_clean_text(self):
-
         result = clean_text(
             "参数    说明\r\n\r\n\r\n运行频率"
         )
-
         self.assertEqual(
             result,
             "参数 说明\n\n运行频率"
         )
 
     def test_clean_none(self):
-
-        self.assertEqual(
-            clean_text(None),
-            ""
-        )
+        self.assertEqual(clean_text(None), "")
 
     def test_normalize_parameter_code(self):
-
         self.assertEqual(
             normalize_parameter_code(" p00.01 "),
             "P00.01"
         )
-
         self.assertEqual(
             normalize_parameter_code(" f0-02 "),
             "F0-02"
         )
 
-    # -----------------------------------------
-    # 2. 参数编号识别测试
-    # -----------------------------------------
-
     def test_find_p_parameter_code(self):
-
         results = find_parameter_codes(
             "P00.01 运行指令通道"
         )
-
-        self.assertEqual(
-            len(results),
-            1
-        )
-
-        self.assertEqual(
-            results[0]["code"],
-            "P00.01"
-        )
+        self.assertEqual(results[0]["code"], "P00.01")
 
     def test_find_f_parameter_code(self):
-
-        results = find_parameter_codes(
-            "F0-02 参数说明"
-        )
-
-        self.assertEqual(
-            results[0]["code"],
-            "F0-02"
-        )
+        results = find_parameter_codes("F0-02 参数说明")
+        self.assertEqual(results[0]["code"], "F0-02")
 
     def test_find_a_parameter_code(self):
-
-        results = find_parameter_codes(
-            "A001 Parameter"
-        )
-
-        self.assertEqual(
-            results[0]["code"],
-            "A001"
-        )
+        results = find_parameter_codes("A001 Parameter")
+        self.assertEqual(results[0]["code"], "A001")
 
     def test_find_multiple_parameter_codes(self):
-
         results = find_parameter_codes(
             "P00.01 参数一，F0-02 参数二"
         )
-
-        codes = [
-            item["code"]
-            for item in results
-        ]
-
-        self.assertEqual(
-            codes,
-            ["P00.01", "F0-02"]
-        )
+        codes = [item["code"] for item in results]
+        self.assertEqual(codes, ["P00.01", "F0-02"])
 
     def test_find_no_parameter_code(self):
-
-        results = find_parameter_codes(
-            "这是一段普通说明文字"
-        )
-
         self.assertEqual(
-            results,
+            find_parameter_codes("普通说明文字"),
             []
         )
 
-    # -----------------------------------------
-    # 3. 参数字段提取测试
-    # -----------------------------------------
-
     def test_extract_range(self):
-
-        result = extract_range(
-            "设定范围：0～50Hz"
-        )
-
+        result = extract_range("设定范围：0～50Hz")
         self.assertIsNotNone(result)
-
-        self.assertIn(
-            "0～50Hz",
-            result
-        )
+        self.assertIn("0～50Hz", result)
 
     def test_extract_default_value(self):
-
-        result = extract_default_value(
-            "出厂值：0"
-        )
-
         self.assertEqual(
-            result,
+            extract_default_value("出厂值：0"),
             "0"
         )
 
     def test_calculate_confidence(self):
-
-        result = calculate_confidence(
-            "P00.01",
-            "运行指令通道",
-            "0～2",
-            "0"
-        )
-
         self.assertEqual(
-            result,
+            calculate_confidence(
+                "P00.01",
+                "运行指令通道",
+                "0～2",
+                "0"
+            ),
             1.0
         )
 
-    # -----------------------------------------
-    # 4. 正文参数候选提取测试
-    # -----------------------------------------
-
     def test_extract_parameter_candidates(self):
-
         text = (
             "P00.01 运行指令通道\n"
             "设定范围：0～2\n"
@@ -195,76 +122,31 @@ class TestParameterExtractor(unittest.TestCase):
             model="GD200A"
         )
 
-        self.assertEqual(
-            len(results),
-            1
-        )
+        self.assertEqual(len(results), 1)
 
         item = results[0]
 
-        self.assertEqual(
-            item["parameter_code"],
-            "P00.01"
-        )
-
-        self.assertEqual(
-            item["brand"],
-            "INVT"
-        )
-
-        self.assertEqual(
-            item["series"],
-            "Goodrive"
-        )
-
-        self.assertEqual(
-            item["model"],
-            "GD200A"
-        )
-
-        self.assertEqual(
-            item["source"]["page_number"],
-            10
-        )
-
-        self.assertFalse(
-            item["extraction"]["approved"]
-        )
-
+        self.assertEqual(item["parameter_code"], "P00.01")
+        self.assertEqual(item["brand"], "INVT")
+        self.assertEqual(item["series"], "Goodrive")
+        self.assertEqual(item["model"], "GD200A")
+        self.assertEqual(item["source"]["page_number"], 10)
+        self.assertFalse(item["extraction"]["approved"])
         self.assertTrue(
             item["extraction"]["needs_manual_review"]
         )
 
-    # -----------------------------------------
-    # 5. PDF 表格参数提取测试
-    # -----------------------------------------
-
     def test_extract_table_candidates(self):
-
-        tables = [
-            {
-                "page_number": 20,
-                "tables": [
-                    {
-                        "table_number": 1,
-                        "rows": [
-                            [
-                                "参数编号",
-                                "参数名称",
-                                "设定范围",
-                                "出厂值"
-                            ],
-                            [
-                                "P00.01",
-                                "运行指令通道",
-                                "0～2",
-                                "0"
-                            ]
-                        ]
-                    }
+        tables = [{
+            "page_number": 20,
+            "tables": [{
+                "table_number": 1,
+                "rows": [
+                    ["参数编号", "参数名称", "设定范围", "出厂值"],
+                    ["P00.01", "运行指令通道", "0～2", "0"]
                 ]
-            }
-        ]
+            }]
+        }]
 
         results = extract_table_candidates(
             tables=tables,
@@ -274,44 +156,17 @@ class TestParameterExtractor(unittest.TestCase):
             model="GD200A"
         )
 
-        self.assertEqual(
-            len(results),
-            1
-        )
+        self.assertEqual(len(results), 1)
 
         item = results[0]
 
-        self.assertEqual(
-            item["parameter_code"],
-            "P00.01"
-        )
-
-        self.assertEqual(
-            item["parameter_name"],
-            "运行指令通道"
-        )
-
-        self.assertEqual(
-            item["parameter_range"],
-            "0～2"
-        )
-
-        self.assertEqual(
-            item["default_value"],
-            "0"
-        )
-
-        self.assertEqual(
-            item["source"]["page_number"],
-            20
-        )
-
-    # -----------------------------------------
-    # 6. 重复候选处理测试
-    # -----------------------------------------
+        self.assertEqual(item["parameter_code"], "P00.01")
+        self.assertEqual(item["parameter_name"], "运行指令通道")
+        self.assertEqual(item["parameter_range"], "0～2")
+        self.assertEqual(item["default_value"], "0")
+        self.assertEqual(item["source"]["page_number"], 20)
 
     def test_deduplicate_candidates(self):
-
         candidate = {
             "brand": "INVT",
             "series": "Goodrive",
@@ -329,27 +184,20 @@ class TestParameterExtractor(unittest.TestCase):
 
         duplicate = {
             **candidate,
-            "extraction": {
-                "confidence": 0.9
-            }
+            "extraction": {"confidence": 0.9}
         }
 
         results = deduplicate_candidates(
             [candidate, duplicate]
         )
 
-        self.assertEqual(
-            len(results),
-            1
-        )
-
+        self.assertEqual(len(results), 1)
         self.assertEqual(
             results[0]["extraction"]["confidence"],
             0.9
         )
 
     def test_different_models_are_not_merged(self):
-
         first = {
             "brand": "INVT",
             "series": "Goodrive",
@@ -359,66 +207,47 @@ class TestParameterExtractor(unittest.TestCase):
                 "document_sha256": self.document_hash,
                 "page_number": 10
             },
-            "extraction": {
-                "confidence": 0.8
-            }
+            "extraction": {"confidence": 0.8}
         }
 
         second = {
             **first,
-            "model": "GD300",
+            "model": "GD300"
         }
 
         results = deduplicate_candidates(
             [first, second]
         )
 
-        self.assertEqual(
-            len(results),
-            2
-        )
-
-    # -----------------------------------------
-    # 7. JSON 文档读取测试
-    # -----------------------------------------
+        self.assertEqual(len(results), 2)
 
     def test_extract_from_parsed_document(self):
-
         document = {
             "document_id": "test-document",
             "file": {
                 "file_name": "test.pdf",
                 "file_sha256": self.document_hash
             },
-            "pages": [
-                {
-                    "page_number": 1,
-                    "text": (
-                        "P00.01 运行指令通道\n"
-                        "设定范围：0～2\n"
-                        "出厂值：0"
-                    )
-                }
-            ],
+            "pages": [{
+                "page_number": 1,
+                "text": (
+                    "P00.01 运行指令通道\n"
+                    "设定范围：0～2\n"
+                    "出厂值：0"
+                )
+            }],
             "tables": []
         }
 
         with tempfile.TemporaryDirectory() as temp_dir:
-
-            input_path = (
-                Path(temp_dir) / "parsed.json"
-            )
-
-            output_path = (
-                Path(temp_dir) / "parameters.json"
-            )
+            input_path = Path(temp_dir) / "parsed.json"
+            output_path = Path(temp_dir) / "parameters.json"
 
             with open(
                 input_path,
                 "w",
                 encoding="utf-8"
             ) as file:
-
                 json.dump(
                     document,
                     file,
@@ -433,15 +262,11 @@ class TestParameterExtractor(unittest.TestCase):
                 model="GD200A"
             )
 
-            self.assertTrue(
-                output_path.exists()
-            )
-
+            self.assertTrue(output_path.exists())
             self.assertEqual(
                 result["statistics"]["candidate_count"],
                 1
             )
-
             self.assertFalse(
                 result["quality_control"]["automatic_approval"]
             )
@@ -451,7 +276,6 @@ class TestParameterExtractor(unittest.TestCase):
                 "r",
                 encoding="utf-8"
             ) as file:
-
                 saved_data = json.load(file)
 
             self.assertEqual(
@@ -459,20 +283,13 @@ class TestParameterExtractor(unittest.TestCase):
                 "P00.01"
             )
 
-    # -----------------------------------------
-    # 8. 异常输入测试
-    # -----------------------------------------
-
     def test_missing_input_file(self):
-
         with self.assertRaises(FileNotFoundError):
-
             extract_from_parsed_document(
                 "not_existing_file.json"
             )
 
     def test_missing_document_hash(self):
-
         document = {
             "file": {},
             "pages": [],
@@ -480,29 +297,18 @@ class TestParameterExtractor(unittest.TestCase):
         }
 
         with tempfile.TemporaryDirectory() as temp_dir:
-
-            input_path = (
-                Path(temp_dir) / "invalid.json"
-            )
+            input_path = Path(temp_dir) / "invalid.json"
 
             with open(
                 input_path,
                 "w",
                 encoding="utf-8"
             ) as file:
-
-                json.dump(
-                    document,
-                    file
-                )
+                json.dump(document, file)
 
             with self.assertRaises(ValueError):
-
-                extract_from_parsed_document(
-                    input_path
-                )
+                extract_from_parsed_document(input_path)
 
 
 if __name__ == "__main__":
-
     unittest.main(verbosity=2)

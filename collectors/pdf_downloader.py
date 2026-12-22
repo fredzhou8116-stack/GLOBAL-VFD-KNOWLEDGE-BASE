@@ -1,6 +1,7 @@
+
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PDF DOWNLOADER V1.0
+# PDF DOWNLOADER V1.1
 # 官方变频器 PDF 资料下载器
 # =============================================
 
@@ -20,15 +21,22 @@ from bs4 import BeautifulSoup
 
 from collectors.official_sources import (
     OFFICIAL_SOURCES,
+    MODEL_SOURCES,
     COLLECTION_RULES,
+    OFFICIAL_DOMAIN_ALLOWLIST,
     create_collection_task,
-    validate_sources
+    validate_sources,
+    is_official_domain,
+    is_valid_http_url
 )
 
 
 # =============================================
 # 1. 项目路径与参数
 # =============================================
+
+PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
+VERSION = "V1.1"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -37,8 +45,12 @@ REPORTS_DIR = ROOT_DIR / "reports"
 
 MANIFEST_FILE = MANUALS_DIR / "manifest.json"
 
+DOWNLOAD_REPORT_FILE = (
+    REPORTS_DIR / "download_report.json"
+)
+
 USER_AGENT = (
-    "GLOBAL-VFD-KNOWLEDGE-BASE/1.0 "
+    "GLOBAL-VFD-KNOWLEDGE-BASE/1.1 "
     "(public technical documentation collector)"
 )
 
@@ -52,6 +64,10 @@ MAX_RETRIES = 3
 
 ALLOWED_EXTENSIONS = {".pdf"}
 
+CHUNK_SIZE = 64 * 1024
+
+MANIFEST_VERSION = "V1.1"
+
 
 # =============================================
 # 2. HTTP 请求会话
@@ -60,8 +76,11 @@ ALLOWED_EXTENSIONS = {".pdf"}
 SESSION = requests.Session()
 
 SESSION.headers.update({
+
     "User-Agent": USER_AGENT,
+
     "Accept": "text/html,application/pdf,*/*"
+
 })
 
 
@@ -113,6 +132,8 @@ def safe_filename(name):
         name
     )
 
+    name = name.strip("._ ")
+
     return name[:150] or "unknown"
 
 
@@ -137,7 +158,77 @@ def calculate_sha256(file_path):
 
 
 # =============================================
-# 7. 读取下载清单
+# 7. URL 域名检查
+# =============================================
+
+def get_trusted_domains(brand_code):
+
+    brand_code = str(
+        brand_code
+    ).upper().strip()
+
+    source = OFFICIAL_SOURCES.get(
+        brand_code
+    )
+
+    if not source:
+        return []
+
+    official_website = source.get(
+        "official_website"
+    )
+
+    if not is_valid_http_url(official_website):
+        return []
+
+    parsed = urllib.parse.urlparse(
+        official_website
+    )
+
+    domains = []
+
+    if parsed.hostname:
+
+        domains.append(
+            parsed.hostname.lower()
+        )
+
+    for domain in OFFICIAL_DOMAIN_ALLOWLIST.get(
+        brand_code,
+        []
+    ):
+
+        if isinstance(domain, str):
+
+            domain = domain.lower().strip()
+
+            if domain and domain not in domains:
+                domains.append(domain)
+
+    return domains
+
+
+def is_trusted_brand_url(url, brand_code):
+
+    source = OFFICIAL_SOURCES.get(
+        str(brand_code).upper().strip()
+    )
+
+    if not source:
+        return False
+
+    return is_official_domain(
+        url,
+        source.get("official_website"),
+        OFFICIAL_DOMAIN_ALLOWLIST.get(
+            str(brand_code).upper().strip(),
+            []
+        )
+    )
+
+
+# =============================================
+# 8. 读取下载清单
 # =============================================
 
 def load_manifest():
@@ -145,10 +236,15 @@ def load_manifest():
     if not MANIFEST_FILE.exists():
 
         return {
-            "version": "V1.0",
+
+            "version": MANIFEST_VERSION,
+
             "last_updated": None,
+
             "total": 0,
+
             "records": []
+
         }
 
     try:
@@ -162,10 +258,41 @@ def load_manifest():
             data = json.load(f)
 
         if not isinstance(data, dict):
-            raise ValueError("Manifest 根节点必须是对象")
 
-        if not isinstance(data.get("records"), list):
-            raise ValueError("Manifest records 必须是数组")
+            raise ValueError(
+                "Manifest 根节点必须是对象"
+            )
+
+        if not isinstance(
+            data.get("records"),
+            list
+        ):
+
+            raise ValueError(
+                "Manifest records 必须是数组"
+            )
+
+        for record in data["records"]:
+
+            if not isinstance(record, dict):
+
+                raise ValueError(
+                    "Manifest 中的记录必须是对象"
+                )
+
+        data.setdefault(
+            "version",
+            "V1.0"
+        )
+
+        data.setdefault(
+            "last_updated",
+            None
+        )
+
+        data["total"] = len(
+            data["records"]
+        )
 
         return data
 
@@ -177,10 +304,27 @@ def load_manifest():
 
 
 # =============================================
-# 8. 保存下载清单
+# 9. 保存下载清单
 # =============================================
 
 def save_manifest(manifest):
+
+    if not isinstance(manifest, dict):
+
+        raise ValueError(
+            "Manifest 必须是字典"
+        )
+
+    if not isinstance(
+        manifest.get("records"),
+        list
+    ):
+
+        raise ValueError(
+            "Manifest records 必须是数组"
+        )
+
+    manifest["version"] = MANIFEST_VERSION
 
     manifest["last_updated"] = current_time()
 
@@ -210,17 +354,22 @@ def save_manifest(manifest):
             indent=2
         )
 
-    temp_file.replace(MANIFEST_FILE)
+    temp_file.replace(
+        MANIFEST_FILE
+    )
 
 
 # =============================================
-# 9. 检查 robots.txt
+# 10. 检查 robots.txt
 # =============================================
 
 ROBOTS_CACHE = {}
 
 
 def check_robots_permission(url):
+
+    if not is_valid_http_url(url):
+        return False
 
     parsed = urllib.parse.urlparse(url)
 
@@ -232,14 +381,33 @@ def check_robots_permission(url):
 
         parser = urllib.robotparser.RobotFileParser()
 
-        parser.set_url(robots_url)
+        parser.set_url(
+            robots_url
+        )
 
         try:
 
             response = SESSION.get(
                 robots_url,
-                timeout=REQUEST_TIMEOUT
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=True
             )
+
+            final_url = response.url
+
+            final_host = urllib.parse.urlparse(
+                final_url
+            ).hostname
+
+            original_host = parsed.hostname
+
+            if (
+                not final_host
+                or not original_host
+                or final_host.lower() != original_host.lower()
+            ):
+
+                return False
 
             if response.status_code in [401, 403]:
 
@@ -275,50 +443,115 @@ def check_robots_permission(url):
 
 
 # =============================================
-# 10. 下载链接安全检查
+# 11. 下载链接安全检查
 # =============================================
 
-def validate_download_url(url, page_url):
+def validate_download_url(
+    url,
+    page_url,
+    brand_code=None
+):
+
+    if not is_valid_http_url(url):
+        return False
+
+    if not is_valid_http_url(page_url):
+        return False
 
     parsed = urllib.parse.urlparse(url)
 
-    page_parsed = urllib.parse.urlparse(page_url)
+    page_parsed = urllib.parse.urlparse(
+        page_url
+    )
 
     if parsed.scheme != "https":
+        return False
+
+    if page_parsed.scheme != "https":
         return False
 
     if parsed.username or parsed.password:
         return False
 
-    if not parsed.hostname:
+    if page_parsed.username or page_parsed.password:
         return False
 
-    # 只允许与官方资料入口同一主机
-    if parsed.hostname.lower() != page_parsed.hostname.lower():
+    if not parsed.hostname or not page_parsed.hostname:
+        return False
+
+    try:
+
+        if parsed.port not in (None, 443):
+            return False
+
+        if page_parsed.port not in (None, 443):
+            return False
+
+    except ValueError:
+
+        return False
+
+    # 未指定品牌时，继续采用原来的同主机限制
+    if brand_code is None:
+
+        return (
+            parsed.hostname.lower()
+            == page_parsed.hostname.lower()
+        )
+
+    # 指定品牌时，必须同时属于该品牌的官方域名范围
+    if not is_trusted_brand_url(
+        page_url,
+        brand_code
+    ):
+
+        return False
+
+    if not is_trusted_brand_url(
+        url,
+        brand_code
+    ):
+
         return False
 
     return True
 
 
 # =============================================
-# 11. 获取网页中的 PDF 链接
+# 12. 获取网页中的 PDF 链接
 # =============================================
 
 def discover_pdf_links(brand_code):
 
+    brand_code = str(
+        brand_code
+    ).upper().strip()
+
     source = OFFICIAL_SOURCES.get(
-        brand_code.upper()
+        brand_code
     )
 
     if not source:
-
         return []
 
-    page_url = source["download_url"]
+    page_url = source.get(
+        "download_url"
+    )
 
     print(
         f"\n检查官方资料入口: {brand_code}"
     )
+
+    if not is_trusted_brand_url(
+        page_url,
+        brand_code
+    ):
+
+        print(
+            "[SKIP] 资料入口不属于登记的官方域名"
+        )
+
+        return []
 
     if not check_robots_permission(page_url):
 
@@ -340,18 +573,14 @@ def discover_pdf_links(brand_code):
 
         final_url = response.url
 
-        # 不允许重定向到其他主机
-        original_host = urllib.parse.urlparse(
-            page_url
-        ).hostname
+        if not is_trusted_brand_url(
+            final_url,
+            brand_code
+        ):
 
-        final_host = urllib.parse.urlparse(
-            final_url
-        ).hostname
-
-        if original_host.lower() != final_host.lower():
-
-            print("[SKIP] 网页重定向到其他主机")
+            print(
+                "[SKIP] 网页重定向到非登记官方域名"
+            )
 
             return []
 
@@ -362,40 +591,51 @@ def discover_pdf_links(brand_code):
 
         links = []
 
-        for tag in soup.find_all("a", href=True):
+        for tag in soup.find_all(
+            "a",
+            href=True
+        ):
 
             href = urllib.parse.urljoin(
                 final_url,
                 tag["href"]
             )
 
-            parsed = urllib.parse.urlparse(href)
+            parsed = urllib.parse.urlparse(
+                href
+            )
 
             if not parsed.path.lower().endswith(".pdf"):
                 continue
 
             if not validate_download_url(
                 href,
-                final_url
+                final_url,
+                brand_code
             ):
+
                 continue
 
             links.append({
+
                 "url": href,
+
                 "title": tag.get_text(
                     " ",
                     strip=True
                 )
+
             })
 
-        # 去重
         unique = {}
 
         for item in links:
 
             unique[item["url"]] = item
 
-        return list(unique.values())
+        return list(
+            unique.values()
+        )
 
     except requests.RequestException as e:
 
@@ -405,9 +645,17 @@ def discover_pdf_links(brand_code):
 
         return []
 
+    except Exception as e:
+
+        print(
+            f"[ERROR] PDF链接解析失败: {e}"
+        )
+
+        return []
+
 
 # =============================================
-# 12. PDF 文件格式检查
+# 13. PDF 文件格式检查
 # =============================================
 
 def is_valid_pdf(file_path):
@@ -429,15 +677,19 @@ def is_valid_pdf(file_path):
 
 
 # =============================================
-# 13. 获取文件版本信息
+# 14. 获取文件版本信息
 # =============================================
 
 def extract_document_version(filename):
 
     patterns = [
+
         r"V\d+(?:\.\d+)+",
+
         r"Rev\.?\s*[A-Z0-9]+",
+
         r"Version[_\s-]*[A-Z0-9.]+",
+
     ]
 
     for pattern in patterns:
@@ -456,12 +708,26 @@ def extract_document_version(filename):
 
 
 # =============================================
-# 14. 检查重复文件
+# 15. 检查重复文件
 # =============================================
 
 def is_duplicate(manifest, sha256):
 
-    for record in manifest["records"]:
+    if not isinstance(manifest, dict):
+        return None
+
+    records = manifest.get(
+        "records",
+        []
+    )
+
+    if not isinstance(records, list):
+        return None
+
+    for record in records:
+
+        if not isinstance(record, dict):
+            continue
 
         if record.get("sha256") == sha256:
 
@@ -471,7 +737,137 @@ def is_duplicate(manifest, sha256):
 
 
 # =============================================
-# 15. 下载单个 PDF
+# 16. 获取型号匹配关键词
+# =============================================
+
+def get_model_keywords(
+    brand_code,
+    model_name
+):
+
+    if not model_name:
+        return []
+
+    brand_code = str(
+        brand_code
+    ).upper().strip()
+
+    model_name = str(
+        model_name
+    ).strip()
+
+    keywords = []
+
+    for source in MODEL_SOURCES.values():
+
+        if (
+            source.get("brand_code") == brand_code
+            and source.get("model_name", "").lower()
+            == model_name.lower()
+        ):
+
+            keywords.extend(
+                source.get(
+                    "model_keywords",
+                    []
+                )
+            )
+
+    if not keywords:
+        keywords.append(model_name)
+
+    result = []
+
+    for keyword in keywords:
+
+        if not isinstance(keyword, str):
+            continue
+
+        keyword = keyword.strip()
+
+        if keyword and keyword.lower() not in [
+            x.lower() for x in result
+        ]:
+
+            result.append(keyword)
+
+    return result
+
+
+# =============================================
+# 17. 检查 PDF 是否匹配具体型号
+# =============================================
+
+def matches_model(
+    item,
+    brand_code,
+    model_name
+):
+
+    if not model_name:
+        return False
+
+    if not isinstance(item, dict):
+        return False
+
+    keywords = get_model_keywords(
+        brand_code,
+        model_name
+    )
+
+    if not keywords:
+        return False
+
+    text = " ".join([
+
+        str(item.get("title", "")),
+
+        str(item.get("url", ""))
+
+    ]).lower()
+
+    return any(
+        keyword.lower() in text
+        for keyword in keywords
+    )
+
+
+# =============================================
+# 18. 下载文件名冲突处理
+# =============================================
+
+def get_safe_final_path(
+    model_folder,
+    filename,
+    sha256
+):
+
+    final_path = model_folder / filename
+
+    if not final_path.exists():
+        return final_path
+
+    existing_sha256 = calculate_sha256(
+        final_path
+    )
+
+    if existing_sha256 == sha256:
+        return final_path
+
+    path = Path(filename)
+
+    new_name = (
+        path.stem
+        + "_"
+        + sha256[:8]
+        + path.suffix
+    )
+
+    return model_folder / new_name
+
+
+# =============================================
+# 19. 下载单个 PDF
 # =============================================
 
 def download_pdf(
@@ -482,7 +878,9 @@ def download_pdf(
     manifest
 ):
 
-    brand_code = brand_code.upper()
+    brand_code = str(
+        brand_code
+    ).upper().strip()
 
     source = OFFICIAL_SOURCES.get(
         brand_code
@@ -491,31 +889,80 @@ def download_pdf(
     if not source:
 
         return {
+
             "status": "failed",
+
             "reason": "未知品牌"
+
         }
 
-    if not validate_download_url(
-        pdf_url,
-        source["download_url"]
+    if not isinstance(manifest, dict):
+
+        return {
+
+            "status": "failed",
+
+            "reason": "下载清单格式错误"
+
+        }
+
+    if not isinstance(
+        manifest.get("records"),
+        list
     ):
 
         return {
+
+            "status": "failed",
+
+            "reason": "下载清单 records 格式错误"
+
+        }
+
+    if not model_name or str(model_name).lower() == "unclassified":
+
+        if source.get("requires_model_keyword", True):
+
+            return {
+
+                "status": "rejected",
+
+                "reason": "该品牌要求指定具体型号后才能下载"
+
+            }
+
+    if not validate_download_url(
+        pdf_url,
+        source["download_url"],
+        brand_code
+    ):
+
+        return {
+
             "status": "rejected",
-            "reason": "下载链接不符合来源主机限制"
+
+            "reason": "下载链接不属于该品牌登记的官方域名"
+
         }
 
     if not check_robots_permission(pdf_url):
 
         return {
+
             "status": "rejected",
+
             "reason": "robots.txt 不允许或无法确认访问权限"
+
         }
 
     model_folder = (
+
         MANUALS_DIR
+
         / brand_code
+
         / safe_filename(model_name or "unclassified")
+
     )
 
     model_folder.mkdir(
@@ -523,7 +970,9 @@ def download_pdf(
         exist_ok=True
     )
 
-    parsed = urllib.parse.urlparse(pdf_url)
+    parsed = urllib.parse.urlparse(
+        pdf_url
+    )
 
     filename = Path(
         urllib.parse.unquote(parsed.path)
@@ -532,8 +981,11 @@ def download_pdf(
     if not filename.lower().endswith(".pdf"):
 
         return {
+
             "status": "rejected",
+
             "reason": "不是 PDF 文件"
+
         }
 
     filename = safe_filename(filename)
@@ -541,8 +993,6 @@ def download_pdf(
     temp_path = model_folder / (
         filename + ".part"
     )
-
-    final_path = model_folder / filename
 
     for attempt in range(
         1,
@@ -565,19 +1015,32 @@ def download_pdf(
 
                 response.raise_for_status()
 
-                final_host = urllib.parse.urlparse(
-                    response.url
-                ).hostname
+                final_url = response.url
 
-                original_host = urllib.parse.urlparse(
-                    pdf_url
-                ).hostname
-
-                if final_host.lower() != original_host.lower():
+                if not validate_download_url(
+                    final_url,
+                    source["download_url"],
+                    brand_code
+                ):
 
                     return {
+
                         "status": "rejected",
-                        "reason": "下载请求发生跨主机重定向"
+
+                        "reason": "下载请求重定向到未登记的域名"
+
+                    }
+
+                if not check_robots_permission(
+                    final_url
+                ):
+
+                    return {
+
+                        "status": "rejected",
+
+                        "reason": "重定向后的资料地址未通过 robots.txt 检查"
+
                     }
 
                 content_type = response.headers.get(
@@ -589,13 +1052,36 @@ def download_pdf(
                     "Content-Length"
                 )
 
+                expected_size = None
+
                 if content_length:
 
-                    if int(content_length) > MAX_FILE_SIZE:
+                    try:
+
+                        expected_size = int(
+                            content_length
+                        )
+
+                    except (TypeError, ValueError):
+
+                        raise ValueError(
+                            "Content-Length 格式无效"
+                        )
+
+                    if expected_size < 0:
+
+                        raise ValueError(
+                            "Content-Length 不能为负数"
+                        )
+
+                    if expected_size > MAX_FILE_SIZE:
 
                         return {
+
                             "status": "rejected",
+
                             "reason": "文件超过大小限制"
+
                         }
 
                 total_size = 0
@@ -606,7 +1092,7 @@ def download_pdf(
                 ) as f:
 
                     for chunk in response.iter_content(
-                        chunk_size=1024 * 64
+                        chunk_size=CHUNK_SIZE
                     ):
 
                         if not chunk:
@@ -626,6 +1112,15 @@ def download_pdf(
 
                 raise ValueError(
                     "下载文件为空"
+                )
+
+            if (
+                expected_size is not None
+                and total_size != expected_size
+            ):
+
+                raise ValueError(
+                    "下载文件大小与服务器声明不一致"
                 )
 
             if not is_valid_pdf(temp_path):
@@ -650,9 +1145,39 @@ def download_pdf(
                 )
 
                 return {
+
                     "status": "duplicate",
+
                     "sha256": sha256,
-                    "existing_file": duplicate.get("local_path")
+
+                    "existing_file": duplicate.get(
+                        "local_path"
+                    )
+
+                }
+
+            final_path = get_safe_final_path(
+                model_folder,
+                filename,
+                sha256
+            )
+
+            if final_path.exists():
+
+                temp_path.unlink(
+                    missing_ok=True
+                )
+
+                return {
+
+                    "status": "duplicate",
+
+                    "sha256": sha256,
+
+                    "existing_file": str(
+                        final_path.relative_to(ROOT_DIR)
+                    )
+
                 }
 
             temp_path.replace(
@@ -671,7 +1196,7 @@ def download_pdf(
 
                 "document_title": title,
 
-                "filename": filename,
+                "filename": final_path.name,
 
                 "local_path": str(
                     final_path.relative_to(ROOT_DIR)
@@ -679,12 +1204,16 @@ def download_pdf(
 
                 "source_url": pdf_url,
 
+                "final_url": final_url,
+
                 "sha256": sha256,
 
                 "file_size": total_size,
 
+                "content_type": content_type,
+
                 "file_version": extract_document_version(
-                    filename
+                    final_path.name
                 ),
 
                 "download_time": current_time(),
@@ -693,7 +1222,14 @@ def download_pdf(
 
                 "verification_status": "pending",
 
+                "manual_verified": False,
+
+                "approved": False,
+
+                "requires_manual_verification": True,
+
                 "source_type": "official_portal"
+
             }
 
             manifest["records"].append(
@@ -705,8 +1241,11 @@ def download_pdf(
             )
 
             return {
+
                 "status": "success",
+
                 "record": record
+
             }
 
         except Exception as e:
@@ -726,21 +1265,47 @@ def download_pdf(
                 )
 
     return {
+
         "status": "failed",
+
         "reason": "超过最大重试次数"
+
     }
 
 
 # =============================================
-# 16. 生成下载报告
+# 20. 生成下载报告
 # =============================================
 
 def save_report(results):
 
-    REPORTS_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    ensure_directories()
+
+    if not isinstance(results, list):
+
+        raise ValueError(
+            "下载报告结果必须是列表"
+        )
+
+    normalized_results = []
+
+    for item in results:
+
+        if isinstance(item, dict):
+
+            normalized_results.append(
+                item
+            )
+
+        else:
+
+            normalized_results.append({
+
+                "status": "failed",
+
+                "reason": "无效的下载结果记录"
+
+            })
 
     report = {
 
@@ -750,38 +1315,55 @@ def save_report(results):
 
         "generated_at": current_time(),
 
-        "total_tasks": len(results),
+        "total_tasks": len(
+            normalized_results
+        ),
 
         "success": sum(
-            1 for x in results
-            if x["status"] == "success"
+            1 for x in normalized_results
+            if x.get("status") == "success"
         ),
 
         "duplicate": sum(
-            1 for x in results
-            if x["status"] == "duplicate"
+            1 for x in normalized_results
+            if x.get("status") == "duplicate"
         ),
 
         "failed": sum(
-            1 for x in results
-            if x["status"] == "failed"
+            1 for x in normalized_results
+            if x.get("status") == "failed"
         ),
 
         "rejected": sum(
-            1 for x in results
-            if x["status"] == "rejected"
+            1 for x in normalized_results
+            if x.get("status") == "rejected"
         ),
 
-        "results": results
+        "skipped": sum(
+            1 for x in normalized_results
+            if x.get("status", "").startswith("skipped")
+        ),
+
+        "results": normalized_results,
+
+        "safety": {
+
+            "automatic_approval": False,
+
+            "automatic_publish": False,
+
+            "manual_review_required": True
+
+        }
+
     }
 
-    report_path = (
-        REPORTS_DIR
-        / "download_report.json"
+    temp_path = DOWNLOAD_REPORT_FILE.with_suffix(
+        ".tmp"
     )
 
     with open(
-        report_path,
+        temp_path,
         "w",
         encoding="utf-8"
     ) as f:
@@ -793,13 +1375,19 @@ def save_report(results):
             indent=2
         )
 
-    print(
-        f"\n下载报告已生成: {report_path}"
+    temp_path.replace(
+        DOWNLOAD_REPORT_FILE
     )
+
+    print(
+        f"\n下载报告已生成: {DOWNLOAD_REPORT_FILE}"
+    )
+
+    return report
 
 
 # =============================================
-# 17. 执行品牌资料采集
+# 21. 执行品牌资料采集
 # =============================================
 
 def collect_brand(
@@ -808,7 +1396,9 @@ def collect_brand(
     max_files=20
 ):
 
-    brand_code = brand_code.upper()
+    brand_code = str(
+        brand_code
+    ).upper().strip()
 
     task = create_collection_task(
         brand_code,
@@ -823,11 +1413,17 @@ def collect_brand(
 
         return []
 
-    if not model_name:
+    if (
+        not isinstance(max_files, int)
+        or isinstance(max_files, bool)
+        or max_files <= 0
+    ):
 
         print(
-            "[INFO] 未指定型号，下载任务只进行资料发现"
+            "[ERROR] max_files 必须是正整数"
         )
+
+        return []
 
     links = discover_pdf_links(
         brand_code
@@ -835,22 +1431,102 @@ def collect_brand(
 
     results = []
 
-    for item in links[:max_files]:
+    if not model_name:
+
+        print(
+            "[INFO] 未指定型号，只进行资料发现，不下载文件"
+        )
+
+        return [
+
+            {
+
+                "brand_code": brand_code,
+
+                "model_name": None,
+
+                "url": item.get("url"),
+
+                "status": "skipped_model_required",
+
+                "reason": "必须指定具体型号并匹配关键词"
+
+            }
+
+            for item in links[:max_files]
+
+        ]
+
+    matched_links = []
+
+    for item in links:
+
+        if matches_model(
+            item,
+            brand_code,
+            model_name
+        ):
+
+            matched_links.append(
+                item
+            )
+
+    if not matched_links:
+
+        print(
+            f"[INFO] 未发现匹配型号 {model_name} 的 PDF"
+        )
+
+        return [
+
+            {
+
+                "brand_code": brand_code,
+
+                "model_name": model_name,
+
+                "status": "skipped_model_mismatch",
+
+                "reason": "没有找到匹配具体型号关键词的 PDF"
+
+            }
+
+        ]
+
+    for item in matched_links[:max_files]:
+
+        manifest = load_manifest()
 
         result = download_pdf(
+
             brand_code=brand_code,
-            model_name=model_name or "unclassified",
+
+            model_name=model_name,
+
             pdf_url=item["url"],
+
             title=item["title"],
-            manifest=load_manifest()
+
+            manifest=manifest
+
         )
 
         results.append({
+
             "brand_code": brand_code,
+
             "model_name": model_name,
+
             "url": item["url"],
+
             "status": result["status"],
-            "reason": result.get("reason")
+
+            "reason": result.get("reason"),
+
+            "sha256": result.get("sha256"),
+
+            "record": result.get("record")
+
         })
 
         time.sleep(
@@ -861,7 +1537,7 @@ def collect_brand(
 
 
 # =============================================
-# 18. 主程序
+# 22. 主程序
 # =============================================
 
 def main():
@@ -871,11 +1547,12 @@ def main():
     print("=" * 60)
 
     print(
-        "GLOBAL VFD KNOWLEDGE BASE"
+        PROJECT_NAME
     )
 
     print(
-        "PDF DOWNLOADER V1.0"
+        "PDF DOWNLOADER",
+        VERSION
     )
 
     print("=" * 60)
@@ -903,17 +1580,65 @@ def main():
     )
 
     print(
-        "本版本只允许公开、同主机、可直接访问的 PDF"
+        "PDF 最大文件大小:",
+        MAX_FILE_SIZE // (1024 * 1024),
+        "MB"
     )
 
     print(
-        "需要型号核对的资料将保留人工审核状态"
+        "最大重试次数:",
+        MAX_RETRIES
     )
 
-    print("=" * 60)
+    print(
+        "下载清单:",
+        MANIFEST_FILE
+    )
 
-    # V1.0 默认只进行资料入口发现
-    # 不会在没有明确型号时批量下载手册
+    print(
+        "下载报告:",
+        DOWNLOAD_REPORT_FILE
+    )
+
+    print("-" * 60)
+
+    print(
+        "安全规则："
+    )
+
+    print(
+        "1. 仅允许登记的官方域名"
+    )
+
+    print(
+        "2. 必须通过 robots.txt 检查"
+    )
+
+    print(
+        "3. 必须匹配具体型号关键词"
+    )
+
+    print(
+        "4. 保留原始 PDF 文件"
+    )
+
+    print(
+        "5. 使用 SHA256 检查重复文件"
+    )
+
+    print(
+        "6. 不覆盖已有资料"
+    )
+
+    print(
+        "7. 下载资料必须人工核验"
+    )
+
+    print(
+        "8. 不自动批准参数入库"
+    )
+
+    print("-" * 60)
 
     print(
         "运行方式：通过 collect_brand() 指定品牌和型号"
@@ -923,11 +1648,13 @@ def main():
         "PDF DOWNLOADER READY"
     )
 
+    print("=" * 60)
+
     return 0
 
 
 # =============================================
-# 19. 程序入口
+# 23. 程序入口
 # =============================================
 
 if __name__ == "__main__":

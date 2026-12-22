@@ -744,12 +744,20 @@ def generate_integration_report(
 
         output_file = DEFAULT_REPORT_FILE
 
-    report_path = save_json(
-        report,
-        output_file,
+    # 统一处理输出路径
+    report_path = str(
+        Path(output_file)
     )
 
+    # 先将报告路径写入报告数据
+    # 确保返回数据和保存文件内容完全一致
     report["report_file"] = report_path
+
+    # 再保存完整报告
+    save_json(
+        report,
+        report_path,
+    )
 
     return report
 
@@ -912,3 +920,5 @@ def main(argv=None):
 if __name__ == "__main__":
 
     sys.exit(main())
+
+

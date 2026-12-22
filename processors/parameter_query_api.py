@@ -1,1190 +1,1764 @@
 
 # ============================================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PARAMETER QUERY API
+# PARAMETER QUERY API TESTS
 # VERSION: V1.0
 # ============================================================
-#
-# 功能：
-# 1. 参数数据库只读查询
-# 2. 按品牌、系列、型号查询
-# 3. 按参数编号查询
-# 4. 按关键词查询
-# 5. 参数详情查看
-# 6. 官方手册来源及审核记录查看
-# 7. 数据库统计及完整性检查
-# 8. 查询结果 JSON 导出
-#
-# 安全原则：
-# - 不直接修改正式数据库
-# - 不自动批准参数
-# - 不绕过人工审核
-# - 仅展示正式数据库中已入库的参数
-#
-# ============================================================
 
-import argparse
 import json
-import sys
+import tempfile
+import unittest
 
 from pathlib import Path
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
+from contextlib import redirect_stdout
+from io import StringIO
 
-
-PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
-VERSION = "V1.0"
-MODULE_NAME = "PARAMETER QUERY API"
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-
-DEFAULT_EXPORT_DIR = BASE_DIR / "reports" / "parameter_queries"
+from processors import parameter_query_api as api
 
 
 # ============================================================
-# 1. DATABASE MANAGER
+# TEST DATA
 # ============================================================
 
-def get_database_manager():
-    """
-    加载正式数据库管理模块。
-    """
-
-    try:
-        from processors import parameter_database_manager
-
-        return parameter_database_manager
-
-    except ImportError:
-        try:
-            import parameter_database_manager
-
-            return parameter_database_manager
-
-        except ImportError as exc:
-            raise RuntimeError(
-                "无法加载 parameter_database_manager.py"
-            ) from exc
-
-
-# ============================================================
-# 2. BASIC UTILITIES
-# ============================================================
-
-def current_time():
-    """
-    获取 UTC 时间。
-    """
-
-    return datetime.now(timezone.utc).isoformat()
-
-
-def normalize_text(value):
-    """
-    标准化文本。
-    """
-
-    if value is None:
-        return ""
-
-    return str(value).strip()
-
-
-def normalize_keyword(value):
-    """
-    标准化关键词，忽略大小写。
-    """
-
-    return normalize_text(value).casefold()
-
-
-def safe_filename(value):
-    """
-    生成安全文件名。
-    """
-
-    value = normalize_text(value)
-
-    result = []
-
-    for char in value:
-        if char.isalnum() or char in ("-", "_", "."):
-            result.append(char)
-        else:
-            result.append("_")
-
-    filename = "".join(result).strip("._")
-
-    return filename[:100] or "query"
-
-
-def ensure_export_directory():
-    """
-    创建查询结果导出目录。
-    """
-
-    DEFAULT_EXPORT_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    return DEFAULT_EXPORT_DIR
-
-
-def load_json_file(file_path):
-    """
-    安全读取 JSON 文件。
-    """
-
-    path = Path(file_path)
-
-    if not path.exists():
-        raise FileNotFoundError(
-            f"文件不存在：{path}"
-        )
-
-    with path.open(
-        "r",
-        encoding="utf-8"
-    ) as file:
-
-        return json.load(file)
-
-
-def save_json_file(data, file_path):
-    """
-    保存 JSON 文件。
-    """
-
-    path = Path(file_path)
-
-    path.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    with path.open(
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        json.dump(
-            data,
-            file,
-            ensure_ascii=False,
-            indent=4
-        )
-
-    return str(path)
-
-
-# ============================================================
-# 3. DATABASE ACCESS
-# ============================================================
-
-def get_all_parameters():
-    """
-    获取正式数据库全部参数。
-
-    通过数据库管理模块读取。
-    不直接修改数据库。
-    """
-
-    manager = get_database_manager()
-
-    database = manager.load_database()
-
-    if not isinstance(database, dict):
-        raise ValueError(
-            "正式参数数据库格式错误。"
-        )
-
-    records = database.get("records", [])
-
-    if not isinstance(records, list):
-        raise ValueError(
-            "数据库 records 必须为列表。"
-        )
-
-    return records
-
-
-def get_database_statistics():
-    """
-    获取数据库统计信息。
-    """
-
-    manager = get_database_manager()
-
-    return manager.database_statistics()
-
-
-def get_database_integrity():
-    """
-    获取数据库完整性检查结果。
-    """
-
-    manager = get_database_manager()
-
-    return manager.check_database_integrity()
-
-
-# ============================================================
-# 4. RECORD FILTERING
-# ============================================================
-
-def match_exact(record_value, query_value):
-    """
-    精确匹配。
-    """
-
-    if not query_value:
-        return True
-
-    return (
-        normalize_keyword(record_value)
-        == normalize_keyword(query_value)
-    )
-
-
-def match_keyword(record, keyword):
-    """
-    对参数记录进行关键词搜索。
-    """
-
-    if not keyword:
-        return True
-
-    keyword = normalize_keyword(keyword)
-
-    searchable_fields = [
-        "parameter_code",
-        "parameter_name",
-        "name",
-        "description",
-        "function",
-        "remark",
-        "remarks",
-        "unit",
-        "brand",
-        "series",
-        "model",
+def make_record(
+    brand="INVT",
+    series="GD200A",
+    model="GD200A-4T-1.5G",
+    parameter_code="P00.01",
+    parameter_name="运行命令来源",
+    description="设置变频器运行命令来源",
+    review_status="approved",
+    approved=True,
+):
+    return {
+        "record_id": "record_001",
+        "brand": brand,
+        "series": series,
+        "model": model,
+        "parameter_code": parameter_code,
+        "parameter_name": parameter_name,
+        "description": description,
+        "default_value": "0",
+        "parameter_range": "0-2",
+        "unit": "",
+        "source": {
+            "source_url": "https://example.com/manual.pdf",
+            "manual_name": "GD200A用户手册",
+            "manual_version": "V1.0",
+            "document_sha256": "a" * 64,
+            "page_number": 25,
+        },
+        "review_status": review_status,
+        "approved": approved,
+        "last_review": {
+            "reviewer": "tester",
+            "review_time": "2026-12-22T10:00:00+00:00",
+            "review_notes": "已对照官方手册核实",
+            "evidence": {
+                "verified_against_official_manual": True,
+            },
+        },
+    }
+
+
+def make_records():
+    return [
+        make_record(),
+
+        make_record(
+            brand="INVT",
+            series="GD200A",
+            model="GD200A-4T-2.2G",
+            parameter_code="P00.02",
+            parameter_name="频率设定来源",
+            description="设置频率给定方式",
+        ),
+
+        make_record(
+            brand="Delta",
+            series="VFD-EL",
+            model="VFD015EL43A",
+            parameter_code="00-20",
+            parameter_name="运行指令来源",
+            description="运行命令来源设置",
+        ),
+
+        make_record(
+            brand="ABB",
+            series="ACS580",
+            model="ACS580-01-04A1-4",
+            parameter_code="99.04",
+            parameter_name="电机控制模式",
+            description="电机控制模式选择",
+            review_status="pending",
+            approved=False,
+        ),
     ]
 
-    for field in searchable_fields:
 
-        value = normalize_keyword(
-            record.get(field, "")
+# ============================================================
+# TEST BASE
+# ============================================================
+
+class ParameterQueryTestBase(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+        self.test_root = Path(
+            self.temp_dir.name
         )
 
-        if keyword in value:
-            return True
+        self.records = make_records()
 
-    return False
+    def tearDown(self):
+        self.temp_dir.cleanup()
 
-
-def match_source(record, keyword):
-    """
-    搜索官方手册来源信息。
-    """
-
-    if not keyword:
-        return True
-
-    keyword = normalize_keyword(keyword)
-
-    source = record.get("source", {})
-
-    if not isinstance(source, dict):
-        return False
-
-    searchable_fields = [
-        "source_url",
-        "url",
-        "manual_name",
-        "manual_version",
-        "document_name",
-        "file_name",
-        "document_sha256",
-    ]
-
-    for field in searchable_fields:
-
-        value = normalize_keyword(
-            source.get(field, "")
+    def patch_records(self):
+        return patch.object(
+            api,
+            "get_all_parameters",
+            return_value=self.records,
         )
 
-        if keyword in value:
-            return True
-
-    return False
-
-
-def match_review_status(record, status):
-    """
-    按审核状态筛选。
-    """
-
-    if not status:
-        return True
-
-    actual_status = normalize_keyword(
-        record.get("review_status", "")
-    )
-
-    return actual_status == normalize_keyword(status)
-
 
 # ============================================================
-# 5. PARAMETER SEARCH API
+# TEST 1: BASIC UTILITIES
 # ============================================================
 
-def search_parameters(
-    brand=None,
-    series=None,
-    model=None,
-    parameter_code=None,
-    keyword=None,
-    source_keyword=None,
-    review_status=None,
-    limit=100,
-):
-    """
-    参数综合查询接口。
+class TestBasicUtilities(ParameterQueryTestBase):
 
-    参数：
-        brand:
-            品牌代码或品牌名称
+    def test_current_time(self):
+        result = api.current_time()
 
-        series:
-            变频器系列
+        self.assertIsInstance(result, str)
+        self.assertIn("+00:00", result)
 
-        model:
-            具体型号
-
-        parameter_code:
-            参数编号
-
-        keyword:
-            参数名称或说明关键词
-
-        source_keyword:
-            官方手册来源关键词
-
-        review_status:
-            审核状态
-
-        limit:
-            最大返回数量
-
-    返回：
-        查询结果列表
-    """
-
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-        raise ValueError(
-            "limit 必须是大于0的整数。"
+    def test_normalize_text(self):
+        self.assertEqual(
+            api.normalize_text("  INVT  "),
+            "INVT",
         )
 
-    records = get_all_parameters()
-
-    results = []
-
-    for record in records:
-
-        if not isinstance(record, dict):
-            continue
-
-        if not match_exact(
-            record.get("brand"),
-            brand
-        ):
-            continue
-
-        if not match_exact(
-            record.get("series"),
-            series
-        ):
-            continue
-
-        if not match_exact(
-            record.get("model"),
-            model
-        ):
-            continue
-
-        if not match_exact(
-            record.get("parameter_code"),
-            parameter_code
-        ):
-            continue
-
-        if not match_keyword(
-            record,
-            keyword
-        ):
-            continue
-
-        if not match_source(
-            record,
-            source_keyword
-        ):
-            continue
-
-        if not match_review_status(
-            record,
-            review_status
-        ):
-            continue
-
-        results.append(record)
-
-        if len(results) >= limit:
-            break
-
-    return results
-
-
-# ============================================================
-# 6. PARAMETER DETAIL API
-# ============================================================
-
-def get_parameter_detail(
-    brand,
-    series,
-    model,
-    parameter_code,
-):
-    """
-    查询某型号的指定参数详情。
-
-    必须同时匹配：
-        品牌 + 系列 + 型号 + 参数编号
-
-    防止不同型号参数编号混淆。
-    """
-
-    if not all([
-        normalize_text(brand),
-        normalize_text(series),
-        normalize_text(model),
-        normalize_text(parameter_code),
-    ]):
-        raise ValueError(
-            "品牌、系列、型号和参数编号均不能为空。"
+    def test_normalize_text_none(self):
+        self.assertEqual(
+            api.normalize_text(None),
+            "",
         )
 
-    results = search_parameters(
-        brand=brand,
-        series=series,
-        model=model,
-        parameter_code=parameter_code,
-        limit=1000,
-    )
-
-    if not results:
-        return None
-
-    if len(results) > 1:
-
-        raise ValueError(
-            "发现多条相同型号参数记录，请检查数据库唯一性。"
+    def test_normalize_keyword(self):
+        self.assertEqual(
+            api.normalize_keyword("  InVT  "),
+            "invt",
         )
 
-    return results[0]
-
-
-# ============================================================
-# 7. SOURCE INFORMATION
-# ============================================================
-
-def get_parameter_source(record):
-    """
-    获取参数官方来源信息。
-    """
-
-    source = record.get("source", {})
-
-    if not isinstance(source, dict):
-        source = {}
-
-    return {
-        "source_url": (
-            source.get("source_url")
-            or source.get("url")
-        ),
-        "manual_name": (
-            source.get("manual_name")
-            or source.get("document_name")
-            or source.get("file_name")
-        ),
-        "manual_version": source.get(
-            "manual_version"
-        ),
-        "document_sha256": (
-            source.get("document_sha256")
-            or source.get("file_sha256")
-        ),
-        "page_number": source.get(
-            "page_number"
-        ),
-    }
-
-
-# ============================================================
-# 8. REVIEW INFORMATION
-# ============================================================
-
-def get_parameter_review(record):
-    """
-    获取参数人工审核信息。
-    """
-
-    last_review = record.get(
-        "last_review",
-        {}
-    )
-
-    if not isinstance(last_review, dict):
-        last_review = {}
-
-    evidence = last_review.get(
-        "evidence",
-        {}
-    )
-
-    if not isinstance(evidence, dict):
-        evidence = {}
-
-    return {
-        "review_status": record.get(
-            "review_status"
-        ),
-        "approved": record.get(
-            "approved"
-        ),
-        "reviewer": last_review.get(
-            "reviewer"
-        ),
-        "review_time": last_review.get(
-            "review_time"
-        ),
-        "review_notes": last_review.get(
-            "review_notes"
-        ),
-        "verified_against_official_manual": evidence.get(
-            "verified_against_official_manual"
-        ),
-    }
-
-
-# ============================================================
-# 9. DISPLAY FORMAT
-# ============================================================
-
-def format_parameter(record):
-    """
-    生成标准化参数详情。
-    """
-
-    if not isinstance(record, dict):
-        raise ValueError(
-            "参数记录必须为字典。"
+    def test_safe_filename(self):
+        result = api.safe_filename(
+            "GD200A 参数/手册"
         )
 
-    return {
-        "parameter_id": record.get(
-            "record_id"
-            or record.get("parameter_id")
-        ),
-        "brand": record.get("brand"),
-        "series": record.get("series"),
-        "model": record.get("model"),
-        "parameter_code": record.get(
-            "parameter_code"
-        ),
-        "parameter_name": (
-            record.get("parameter_name")
-            or record.get("name")
-        ),
-        "description": record.get(
-            "description"
-        ),
-        "default_value": record.get(
-            "default_value"
-        ),
-        "parameter_range": record.get(
-            "parameter_range"
-        ),
-        "unit": record.get(
-            "unit"
-        ),
-        "source": get_parameter_source(
-            record
-        ),
-        "review": get_parameter_review(
-            record
-        ),
-    }
+        self.assertNotIn("/", result)
+        self.assertNotIn(" ", result)
 
+    def test_safe_filename_empty(self):
+        self.assertEqual(
+            api.safe_filename(""),
+            "query",
+        )
 
-def display_parameter(record):
-    """
-    在终端显示参数详情。
-    """
+    def test_safe_filename_max_length(self):
+        result = api.safe_filename(
+            "A" * 150
+        )
 
-    data = format_parameter(record)
+        self.assertLessEqual(
+            len(result),
+            100,
+        )
 
-    print("\n" + "=" * 60)
+    def test_load_json_file(self):
+        path = self.test_root / "test.json"
 
-    print("变频器参数详情")
+        path.write_text(
+            '{"records": []}',
+            encoding="utf-8",
+        )
 
-    print("=" * 60)
+        result = api.load_json_file(path)
 
-    print(
-        f"品牌：{data['brand']}"
-    )
+        self.assertEqual(
+            result,
+            {"records": []},
+        )
 
-    print(
-        f"系列：{data['series']}"
-    )
+    def test_load_json_file_missing(self):
+        with self.assertRaises(FileNotFoundError):
+            api.load_json_file(
+                self.test_root / "missing.json"
+            )
 
-    print(
-        f"型号：{data['model']}"
-    )
+    def test_save_json_file(self):
+        path = (
+            self.test_root
+            / "reports"
+            / "test.json"
+        )
 
-    print(
-        f"参数编号：{data['parameter_code']}"
-    )
+        result = api.save_json_file(
+            {"success": True},
+            path,
+        )
 
-    print(
-        f"参数名称：{data['parameter_name']}"
-    )
+        self.assertEqual(
+            result,
+            str(path),
+        )
 
-    print(
-        f"参数说明：{data['description']}"
-    )
+        self.assertTrue(path.exists())
 
-    print(
-        f"默认值：{data['default_value']}"
-    )
+        with path.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            data = json.load(file)
 
-    print(
-        f"参数范围：{data['parameter_range']}"
-    )
+        self.assertTrue(data["success"])
 
-    print(
-        f"单位：{data['unit']}"
-    )
+    def test_ensure_export_directory(self):
+        with patch.object(
+            api,
+            "DEFAULT_EXPORT_DIR",
+            self.test_root / "exports",
+        ):
+            result = api.ensure_export_directory()
 
-    print("\n官方手册来源")
-
-    print("-" * 60)
-
-    print(
-        f"手册名称：{data['source']['manual_name']}"
-    )
-
-    print(
-        f"手册版本：{data['source']['manual_version']}"
-    )
-
-    print(
-        f"来源URL：{data['source']['source_url']}"
-    )
-
-    print(
-        f"手册页码：{data['source']['page_number']}"
-    )
-
-    print("\n人工审核信息")
-
-    print("-" * 60)
-
-    print(
-        f"审核状态：{data['review']['review_status']}"
-    )
-
-    print(
-        f"是否批准：{data['review']['approved']}"
-    )
-
-    print(
-        f"审核人员：{data['review']['reviewer']}"
-    )
-
-    print(
-        f"审核时间：{data['review']['review_time']}"
-    )
-
-    print(
-        f"官方手册核实："
-        f"{data['review']['verified_against_official_manual']}"
-    )
-
-    print("=" * 60)
-
-    return data
+        self.assertTrue(result.exists())
+        self.assertTrue(result.is_dir())
 
 
 # ============================================================
-# 10. SEARCH RESULT DISPLAY
+# TEST 2: DATABASE ACCESS
 # ============================================================
 
-def display_search_results(records):
-    """
-    显示查询结果列表。
-    """
+class TestDatabaseAccess(ParameterQueryTestBase):
 
-    if not records:
+    @patch.object(api, "get_database_manager")
+    def test_get_all_parameters(self, mock_get_manager):
+        manager = MagicMock()
 
-        print("\n没有找到符合条件的参数。")
+        manager.load_database.return_value = {
+            "records": self.records,
+        }
 
-        return 0
+        mock_get_manager.return_value = manager
 
-    print("\n" + "=" * 80)
+        result = api.get_all_parameters()
 
-    print(
-        f"查询成功，共找到 {len(records)} 条参数记录。"
-    )
+        self.assertEqual(
+            result,
+            self.records,
+        )
 
-    print("=" * 80)
+        manager.load_database.assert_called_once()
 
-    for index, record in enumerate(
-        records,
-        start=1
+    @patch.object(api, "get_database_manager")
+    def test_get_all_parameters_invalid_database(
+        self,
+        mock_get_manager,
     ):
+        manager = MagicMock()
 
-        print(
-            f"\n[{index}] "
-            f"{record.get('brand', '')} "
-            f"{record.get('series', '')} "
-            f"{record.get('model', '')}"
+        manager.load_database.return_value = []
+
+        mock_get_manager.return_value = manager
+
+        with self.assertRaises(ValueError):
+            api.get_all_parameters()
+
+    @patch.object(api, "get_database_manager")
+    def test_get_all_parameters_records_not_list(
+        self,
+        mock_get_manager,
+    ):
+        manager = MagicMock()
+
+        manager.load_database.return_value = {
+            "records": {},
+        }
+
+        mock_get_manager.return_value = manager
+
+        with self.assertRaises(ValueError):
+            api.get_all_parameters()
+
+    @patch.object(api, "get_database_manager")
+    def test_get_database_statistics(
+        self,
+        mock_get_manager,
+    ):
+        manager = MagicMock()
+
+        manager.database_statistics.return_value = {
+            "total": 10,
+        }
+
+        mock_get_manager.return_value = manager
+
+        result = api.get_database_statistics()
+
+        self.assertEqual(
+            result["total"],
+            10,
         )
 
-        print(
-            f"参数编号："
-            f"{record.get('parameter_code', '')}"
-        )
+    @patch.object(api, "get_database_manager")
+    def test_get_database_integrity(
+        self,
+        mock_get_manager,
+    ):
+        manager = MagicMock()
 
-        print(
-            f"参数名称："
-            f"{record.get('parameter_name') or record.get('name', '')}"
-        )
+        manager.check_database_integrity.return_value = {
+            "passed": True,
+        }
 
-        print(
-            f"默认值："
-            f"{record.get('default_value', '')}"
-        )
+        mock_get_manager.return_value = manager
 
-        print(
-            f"范围："
-            f"{record.get('parameter_range', '')}"
-        )
+        result = api.get_database_integrity()
 
-        print(
-            f"单位："
-            f"{record.get('unit', '')}"
-        )
-
-        print(
-            f"审核状态："
-            f"{record.get('review_status', '')}"
-        )
-
-    print("\n" + "=" * 80)
-
-    return len(records)
+        self.assertTrue(result["passed"])
 
 
 # ============================================================
-# 11. EXPORT SEARCH RESULTS
+# TEST 3: EXACT MATCHING
 # ============================================================
 
-def export_search_results(
-    records,
-    output_file=None,
-):
-    """
-    将查询结果导出为 JSON。
-    """
+class TestExactMatching(ParameterQueryTestBase):
 
-    if output_file is None:
-
-        ensure_export_directory()
-
-        timestamp = datetime.now(
-            timezone.utc
-        ).strftime("%Y%m%d_%H%M%S")
-
-        output_file = (
-            DEFAULT_EXPORT_DIR
-            / f"parameter_query_{timestamp}.json"
+    def test_match_exact_success(self):
+        self.assertTrue(
+            api.match_exact(
+                "INVT",
+                "INVT",
+            )
         )
 
-    export_data = {
-        "project": PROJECT_NAME,
-        "module": MODULE_NAME,
-        "version": VERSION,
-        "export_time": current_time(),
-        "statistics": {
-            "total_records": len(records),
-        },
-        "records": [
-            format_parameter(record)
-            for record in records
-        ],
-        "security": {
-            "read_only": True,
-            "automatic_approval": False,
-            "database_modified": False,
-        },
-    }
-
-    return save_json_file(
-        export_data,
-        output_file
-    )
-
-
-# ============================================================
-# 12. DATABASE REPORT
-# ============================================================
-
-def generate_database_report():
-    """
-    生成数据库统计和完整性报告。
-    """
-
-    statistics = get_database_statistics()
-
-    integrity = get_database_integrity()
-
-    return {
-        "project": PROJECT_NAME,
-        "module": MODULE_NAME,
-        "version": VERSION,
-        "report_time": current_time(),
-        "statistics": statistics,
-        "integrity": integrity,
-    }
-
-
-# ============================================================
-# 13. COMMAND LINE
-# ============================================================
-
-def build_parser():
-    """
-    创建命令行参数。
-    """
-
-    parser = argparse.ArgumentParser(
-        description=(
-            "GLOBAL VFD KNOWLEDGE BASE "
-            "PARAMETER QUERY API V1.0"
-        )
-    )
-
-    subparsers = parser.add_subparsers(
-        dest="command"
-    )
-
-    # 查询参数
-    search_parser = subparsers.add_parser(
-        "search",
-        help="查询变频器参数"
-    )
-
-    search_parser.add_argument(
-        "--brand"
-    )
-
-    search_parser.add_argument(
-        "--series"
-    )
-
-    search_parser.add_argument(
-        "--model"
-    )
-
-    search_parser.add_argument(
-        "--code"
-    )
-
-    search_parser.add_argument(
-        "--keyword"
-    )
-
-    search_parser.add_argument(
-        "--source"
-    )
-
-    search_parser.add_argument(
-        "--status"
-    )
-
-    search_parser.add_argument(
-        "--limit",
-        type=int,
-        default=100
-    )
-
-    search_parser.add_argument(
-        "--export",
-        nargs="?",
-        const="AUTO"
-    )
-
-    # 参数详情
-    detail_parser = subparsers.add_parser(
-        "detail",
-        help="查询指定参数详情"
-    )
-
-    detail_parser.add_argument(
-        "--brand",
-        required=True
-    )
-
-    detail_parser.add_argument(
-        "--series",
-        required=True
-    )
-
-    detail_parser.add_argument(
-        "--model",
-        required=True
-    )
-
-    detail_parser.add_argument(
-        "--code",
-        required=True
-    )
-
-    # 数据库统计
-    subparsers.add_parser(
-        "stats",
-        help="查看数据库统计"
-    )
-
-    # 完整性检查
-    subparsers.add_parser(
-        "check",
-        help="检查数据库完整性"
-    )
-
-    # 完整报告
-    subparsers.add_parser(
-        "report",
-        help="生成数据库报告"
-    )
-
-    return parser
-
-
-# ============================================================
-# 14. COMMAND EXECUTION
-# ============================================================
-
-def run_search(args):
-    """
-    执行查询命令。
-    """
-
-    records = search_parameters(
-        brand=args.brand,
-        series=args.series,
-        model=args.model,
-        parameter_code=args.code,
-        keyword=args.keyword,
-        source_keyword=args.source,
-        review_status=args.status,
-        limit=args.limit,
-    )
-
-    display_search_results(records)
-
-    if args.export is not None:
-
-        output_file = (
-            None
-            if args.export == "AUTO"
-            else args.export
+    def test_match_exact_case_insensitive(self):
+        self.assertTrue(
+            api.match_exact(
+                "INVT",
+                "invt",
+            )
         )
 
-        saved_path = export_search_results(
-            records,
-            output_file
+    def test_match_exact_whitespace(self):
+        self.assertTrue(
+            api.match_exact(
+                " INVT ",
+                "INVT",
+            )
         )
 
-        print(
-            f"\n查询结果已导出：{saved_path}"
+    def test_match_exact_failure(self):
+        self.assertFalse(
+            api.match_exact(
+                "INVT",
+                "Delta",
+            )
         )
 
-    return 0
+    def test_match_exact_empty_query(self):
+        self.assertTrue(
+            api.match_exact(
+                "INVT",
+                None,
+            )
+        )
 
 
-def run_detail(args):
-    """
-    执行参数详情查询。
-    """
+# ============================================================
+# TEST 4: KEYWORD MATCHING
+# ============================================================
 
-    record = get_parameter_detail(
-        brand=args.brand,
-        series=args.series,
-        model=args.model,
-        parameter_code=args.code,
-    )
+class TestKeywordMatching(ParameterQueryTestBase):
 
-    if record is None:
+    def setUp(self):
+        super().setUp()
 
-        print("\n没有找到指定参数。")
+        self.record = self.records[0]
 
-        return 1
+    def test_match_parameter_code(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                "P00.01",
+            )
+        )
 
-    display_parameter(record)
+    def test_match_parameter_name(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                "运行命令来源",
+            )
+        )
 
-    return 0
+    def test_match_description(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                "变频器运行命令",
+            )
+        )
+
+    def test_match_brand(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                "invt",
+            )
+        )
+
+    def test_match_keyword_case_insensitive(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                "gd200a",
+            )
+        )
+
+    def test_match_keyword_failure(self):
+        self.assertFalse(
+            api.match_keyword(
+                self.record,
+                "不存在的关键词",
+            )
+        )
+
+    def test_match_keyword_empty(self):
+        self.assertTrue(
+            api.match_keyword(
+                self.record,
+                None,
+            )
+        )
 
 
-def run_stats():
-    """
-    执行数据库统计。
-    """
+# ============================================================
+# TEST 5: SOURCE MATCHING
+# ============================================================
 
-    result = get_database_statistics()
+class TestSourceMatching(ParameterQueryTestBase):
 
-    print(
-        json.dumps(
+    def setUp(self):
+        super().setUp()
+
+        self.record = self.records[0]
+
+    def test_match_source_url(self):
+        self.assertTrue(
+            api.match_source(
+                self.record,
+                "example.com",
+            )
+        )
+
+    def test_match_source_manual_name(self):
+        self.assertTrue(
+            api.match_source(
+                self.record,
+                "GD200A用户手册",
+            )
+        )
+
+    def test_match_source_version(self):
+        self.assertTrue(
+            api.match_source(
+                self.record,
+                "V1.0",
+            )
+        )
+
+    def test_match_source_sha256(self):
+        self.assertTrue(
+            api.match_source(
+                self.record,
+                "a" * 64,
+            )
+        )
+
+    def test_match_source_failure(self):
+        self.assertFalse(
+            api.match_source(
+                self.record,
+                "not-found",
+            )
+        )
+
+    def test_match_source_empty(self):
+        self.assertTrue(
+            api.match_source(
+                self.record,
+                None,
+            )
+        )
+
+    def test_match_source_invalid_source(self):
+        record = {
+            "source": "invalid",
+        }
+
+        self.assertFalse(
+            api.match_source(
+                record,
+                "manual",
+            )
+        )
+
+
+# ============================================================
+# TEST 6: REVIEW STATUS MATCHING
+# ============================================================
+
+class TestReviewStatusMatching(ParameterQueryTestBase):
+
+    def test_match_approved(self):
+        self.assertTrue(
+            api.match_review_status(
+                self.records[0],
+                "approved",
+            )
+        )
+
+    def test_match_pending(self):
+        self.assertTrue(
+            api.match_review_status(
+                self.records[3],
+                "pending",
+            )
+        )
+
+    def test_match_status_case_insensitive(self):
+        self.assertTrue(
+            api.match_review_status(
+                self.records[0],
+                "APPROVED",
+            )
+        )
+
+    def test_match_status_failure(self):
+        self.assertFalse(
+            api.match_review_status(
+                self.records[0],
+                "pending",
+            )
+        )
+
+    def test_match_status_empty(self):
+        self.assertTrue(
+            api.match_review_status(
+                self.records[0],
+                None,
+            )
+        )
+
+
+# ============================================================
+# TEST 7: PARAMETER SEARCH
+# ============================================================
+
+class TestParameterSearch(ParameterQueryTestBase):
+
+    def test_search_all(self):
+        with self.patch_records():
+            result = api.search_parameters()
+
+        self.assertEqual(
+            len(result),
+            4,
+        )
+
+    def test_search_by_brand(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                brand="INVT",
+            )
+
+        self.assertEqual(
+            len(result),
+            2,
+        )
+
+    def test_search_by_series(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                series="GD200A",
+            )
+
+        self.assertEqual(
+            len(result),
+            2,
+        )
+
+    def test_search_by_model(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                model="GD200A-4T-1.5G",
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+    def test_search_by_parameter_code(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                parameter_code="P00.01",
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+    def test_search_by_keyword(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                keyword="频率设定来源",
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+    def test_search_by_source_keyword(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                source_keyword="GD200A用户手册",
+            )
+
+        self.assertEqual(
+            len(result),
+            2,
+        )
+
+    def test_search_by_review_status(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                review_status="pending",
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+    def test_search_multiple_conditions(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                brand="INVT",
+                series="GD200A",
+                model="GD200A-4T-1.5G",
+                parameter_code="P00.01",
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+        self.assertEqual(
+            result[0]["parameter_code"],
+            "P00.01",
+        )
+
+    def test_search_no_results(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                brand="UNKNOWN",
+            )
+
+        self.assertEqual(
             result,
-            ensure_ascii=False,
-            indent=4
+            [],
         )
-    )
 
-    return 0
+    def test_search_limit(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                limit=2,
+            )
+
+        self.assertEqual(
+            len(result),
+            2,
+        )
+
+    def test_search_limit_one(self):
+        with self.patch_records():
+            result = api.search_parameters(
+                limit=1,
+            )
+
+        self.assertEqual(
+            len(result),
+            1,
+        )
+
+    def test_search_invalid_limit_zero(self):
+        with self.patch_records():
+            with self.assertRaises(ValueError):
+                api.search_parameters(
+                    limit=0,
+                )
+
+    def test_search_invalid_limit_negative(self):
+        with self.patch_records():
+            with self.assertRaises(ValueError):
+                api.search_parameters(
+                    limit=-1,
+                )
+
+    def test_search_invalid_limit_string(self):
+        with self.patch_records():
+            with self.assertRaises(ValueError):
+                api.search_parameters(
+                    limit="10",
+                )
+
+    def test_search_invalid_limit_boolean(self):
+        with self.patch_records():
+            with self.assertRaises(ValueError):
+                api.search_parameters(
+                    limit=True,
+                )
+
+    def test_search_skips_non_dictionary_records(self):
+        records = [
+            self.records[0],
+            None,
+            "invalid",
+            self.records[1],
+        ]
+
+        with patch.object(
+            api,
+            "get_all_parameters",
+            return_value=records,
+        ):
+            result = api.search_parameters()
+
+        self.assertEqual(
+            len(result),
+            2,
+        )
 
 
-def run_check():
-    """
-    执行数据库完整性检查。
-    """
+# ============================================================
+# TEST 8: PARAMETER DETAIL
+# ============================================================
 
-    result = get_database_integrity()
+class TestParameterDetail(ParameterQueryTestBase):
 
-    print(
-        json.dumps(
+    def test_get_parameter_detail_success(self):
+        with self.patch_records():
+            result = api.get_parameter_detail(
+                brand="INVT",
+                series="GD200A",
+                model="GD200A-4T-1.5G",
+                parameter_code="P00.01",
+            )
+
+        self.assertIsNotNone(result)
+
+        self.assertEqual(
+            result["parameter_code"],
+            "P00.01",
+        )
+
+    def test_get_parameter_detail_not_found(self):
+        with self.patch_records():
+            result = api.get_parameter_detail(
+                brand="INVT",
+                series="GD200A",
+                model="GD200A-4T-1.5G",
+                parameter_code="P99.99",
+            )
+
+        self.assertIsNone(result)
+
+    def test_get_parameter_detail_missing_brand(self):
+        with self.assertRaises(ValueError):
+            api.get_parameter_detail(
+                brand="",
+                series="GD200A",
+                model="GD200A-4T-1.5G",
+                parameter_code="P00.01",
+            )
+
+    def test_get_parameter_detail_missing_series(self):
+        with self.assertRaises(ValueError):
+            api.get_parameter_detail(
+                brand="INVT",
+                series="",
+                model="GD200A-4T-1.5G",
+                parameter_code="P00.01",
+            )
+
+    def test_get_parameter_detail_missing_model(self):
+        with self.assertRaises(ValueError):
+            api.get_parameter_detail(
+                brand="INVT",
+                series="GD200A",
+                model="",
+                parameter_code="P00.01",
+            )
+
+    def test_get_parameter_detail_missing_code(self):
+        with self.assertRaises(ValueError):
+            api.get_parameter_detail(
+                brand="INVT",
+                series="GD200A",
+                model="GD200A-4T-1.5G",
+                parameter_code="",
+            )
+
+    def test_get_parameter_detail_duplicate(self):
+        duplicate = make_record()
+
+        with patch.object(
+            api,
+            "get_all_parameters",
+            return_value=[
+                self.records[0],
+                duplicate,
+            ],
+        ):
+            with self.assertRaises(ValueError):
+                api.get_parameter_detail(
+                    brand="INVT",
+                    series="GD200A",
+                    model="GD200A-4T-1.5G",
+                    parameter_code="P00.01",
+                )
+
+
+# ============================================================
+# TEST 9: SOURCE INFORMATION
+# ============================================================
+
+class TestParameterSource(ParameterQueryTestBase):
+
+    def test_get_parameter_source(self):
+        result = api.get_parameter_source(
+            self.records[0]
+        )
+
+        self.assertEqual(
+            result["source_url"],
+            "https://example.com/manual.pdf",
+        )
+
+        self.assertEqual(
+            result["manual_name"],
+            "GD200A用户手册",
+        )
+
+        self.assertEqual(
+            result["manual_version"],
+            "V1.0",
+        )
+
+        self.assertEqual(
+            result["page_number"],
+            25,
+        )
+
+    def test_get_parameter_source_invalid(self):
+        record = {
+            "source": "invalid",
+        }
+
+        result = api.get_parameter_source(record)
+
+        self.assertIsNone(
+            result["source_url"]
+        )
+
+    def test_get_parameter_source_alternative_fields(self):
+        record = {
+            "source": {
+                "url": "https://example.com",
+                "document_name": "manual.pdf",
+                "file_sha256": "b" * 64,
+            }
+        }
+
+        result = api.get_parameter_source(record)
+
+        self.assertEqual(
+            result["source_url"],
+            "https://example.com",
+        )
+
+        self.assertEqual(
+            result["manual_name"],
+            "manual.pdf",
+        )
+
+        self.assertEqual(
+            result["document_sha256"],
+            "b" * 64,
+        )
+
+
+# ============================================================
+# TEST 10: REVIEW INFORMATION
+# ============================================================
+
+class TestParameterReview(ParameterQueryTestBase):
+
+    def test_get_parameter_review(self):
+        result = api.get_parameter_review(
+            self.records[0]
+        )
+
+        self.assertEqual(
+            result["review_status"],
+            "approved",
+        )
+
+        self.assertTrue(
+            result["approved"]
+        )
+
+        self.assertEqual(
+            result["reviewer"],
+            "tester",
+        )
+
+        self.assertTrue(
+            result["verified_against_official_manual"]
+        )
+
+    def test_get_parameter_review_invalid(self):
+        record = {
+            "review_status": "pending",
+            "last_review": "invalid",
+        }
+
+        result = api.get_parameter_review(record)
+
+        self.assertEqual(
+            result["review_status"],
+            "pending",
+        )
+
+        self.assertIsNone(
+            result["reviewer"]
+        )
+
+    def test_get_parameter_review_invalid_evidence(self):
+        record = {
+            "last_review": {
+                "reviewer": "tester",
+                "evidence": "invalid",
+            }
+        }
+
+        result = api.get_parameter_review(record)
+
+        self.assertEqual(
+            result["reviewer"],
+            "tester",
+        )
+
+        self.assertIsNone(
+            result["verified_against_official_manual"]
+        )
+
+
+# ============================================================
+# TEST 11: PARAMETER FORMATTING
+# ============================================================
+
+class TestParameterFormatting(ParameterQueryTestBase):
+
+    def test_format_parameter(self):
+        result = api.format_parameter(
+            self.records[0]
+        )
+
+        self.assertEqual(
+            result["parameter_id"],
+            "record_001",
+        )
+
+        self.assertEqual(
+            result["brand"],
+            "INVT",
+        )
+
+        self.assertEqual(
+            result["parameter_code"],
+            "P00.01",
+        )
+
+        self.assertEqual(
+            result["parameter_name"],
+            "运行命令来源",
+        )
+
+        self.assertIn(
+            "source",
             result,
-            ensure_ascii=False,
-            indent=4
         )
-    )
 
-    return 0
-
-
-def run_report():
-    """
-    生成并保存数据库报告。
-    """
-
-    report = generate_database_report()
-
-    ensure_export_directory()
-
-    output_file = (
-        DEFAULT_EXPORT_DIR
-        / "database_report.json"
-    )
-
-    saved_path = save_json_file(
-        report,
-        output_file
-    )
-
-    print(
-        json.dumps(
-            report,
-            ensure_ascii=False,
-            indent=4
+        self.assertIn(
+            "review",
+            result,
         )
-    )
 
-    print(
-        f"\n报告已保存：{saved_path}"
-    )
+    def test_format_parameter_alternative_name(self):
+        record = {
+            "parameter_id": "parameter_001",
+            "name": "运行频率",
+        }
 
-    return 0
+        result = api.format_parameter(record)
+
+        self.assertEqual(
+            result["parameter_name"],
+            "运行频率",
+        )
+
+    def test_format_parameter_invalid(self):
+        with self.assertRaises(ValueError):
+            api.format_parameter("invalid")
+
+    def test_display_parameter(self):
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.display_parameter(
+                self.records[0]
+            )
+
+        content = output.getvalue()
+
+        self.assertIn(
+            "变频器参数详情",
+            content,
+        )
+
+        self.assertIn(
+            "GD200A",
+            content,
+        )
+
+        self.assertIn(
+            "官方手册来源",
+            content,
+        )
+
+        self.assertIn(
+            "人工审核信息",
+            content,
+        )
+
+        self.assertEqual(
+            result["parameter_code"],
+            "P00.01",
+        )
+
+    def test_display_search_results_empty(self):
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.display_search_results([])
+
+        self.assertEqual(result, 0)
+
+        self.assertIn(
+            "没有找到",
+            output.getvalue(),
+        )
+
+    def test_display_search_results(self):
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.display_search_results(
+                self.records
+            )
+
+        self.assertEqual(
+            result,
+            4,
+        )
+
+        self.assertIn(
+            "查询成功",
+            output.getvalue(),
+        )
 
 
 # ============================================================
-# 15. MAIN
+# TEST 12: EXPORT SEARCH RESULTS
 # ============================================================
 
-def main(argv=None):
-    """
-    主程序入口。
-    """
+class TestExportSearchResults(ParameterQueryTestBase):
 
-    print("=" * 60)
-
-    print(PROJECT_NAME)
-
-    print(MODULE_NAME)
-
-    print(f"VERSION: {VERSION}")
-
-    print("MODE: READ ONLY")
-
-    print("=" * 60)
-
-    parser = build_parser()
-
-    args = parser.parse_args(argv)
-
-    if not args.command:
-
-        parser.print_help()
-
-        return 0
-
-    try:
-
-        if args.command == "search":
-
-            return run_search(args)
-
-        if args.command == "detail":
-
-            return run_detail(args)
-
-        if args.command == "stats":
-
-            return run_stats()
-
-        if args.command == "check":
-
-            return run_check()
-
-        if args.command == "report":
-
-            return run_report()
-
-        parser.print_help()
-
-        return 1
-
-    except Exception as exc:
-
-        print(
-            f"\n执行失败：{exc}",
-            file=sys.stderr
+    def test_export_search_results_custom_path(self):
+        output_file = (
+            self.test_root
+            / "exports"
+            / "query.json"
         )
 
-        return 1
+        result = api.export_search_results(
+            self.records[:2],
+            output_file,
+        )
 
+        self.assertEqual(
+            result,
+            str(output_file),
+        )
+
+        self.assertTrue(
+            output_file.exists()
+        )
+
+        with output_file.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            data = json.load(file)
+
+        self.assertEqual(
+            data["statistics"]["total_records"],
+            2,
+        )
+
+        self.assertEqual(
+            len(data["records"]),
+            2,
+        )
+
+        self.assertTrue(
+            data["security"]["read_only"]
+        )
+
+        self.assertFalse(
+            data["security"]["automatic_approval"]
+        )
+
+        self.assertFalse(
+            data["security"]["database_modified"]
+        )
+
+    def test_export_search_results_empty(self):
+        output_file = (
+            self.test_root
+            / "exports"
+            / "empty.json"
+        )
+
+        api.export_search_results(
+            [],
+            output_file,
+        )
+
+        with output_file.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            data = json.load(file)
+
+        self.assertEqual(
+            data["statistics"]["total_records"],
+            0,
+        )
+
+        self.assertEqual(
+            data["records"],
+            [],
+        )
+
+    def test_export_search_results_auto_path(self):
+        export_dir = (
+            self.test_root
+            / "automatic_exports"
+        )
+
+        with patch.object(
+            api,
+            "DEFAULT_EXPORT_DIR",
+            export_dir,
+        ):
+            result = api.export_search_results(
+                self.records[:1]
+            )
+
+        self.assertTrue(
+            Path(result).exists()
+        )
+
+        self.assertTrue(
+            str(result).startswith(str(export_dir))
+        )
+
+
+# ============================================================
+# TEST 13: DATABASE REPORT
+# ============================================================
+
+class TestDatabaseReport(ParameterQueryTestBase):
+
+    @patch.object(api, "get_database_statistics")
+    @patch.object(api, "get_database_integrity")
+    def test_generate_database_report(
+        self,
+        mock_integrity,
+        mock_statistics,
+    ):
+        mock_statistics.return_value = {
+            "total": 10,
+        }
+
+        mock_integrity.return_value = {
+            "passed": True,
+        }
+
+        result = api.generate_database_report()
+
+        self.assertEqual(
+            result["statistics"]["total"],
+            10,
+        )
+
+        self.assertTrue(
+            result["integrity"]["passed"]
+        )
+
+        self.assertEqual(
+            result["module"],
+            "PARAMETER QUERY API",
+        )
+
+        mock_statistics.assert_called_once()
+        mock_integrity.assert_called_once()
+
+
+# ============================================================
+# TEST 14: COMMAND LINE PARSER
+# ============================================================
+
+class TestCommandLineParser(ParameterQueryTestBase):
+
+    def test_build_parser(self):
+        parser = api.build_parser()
+
+        self.assertIsNotNone(parser)
+
+    def test_parser_search(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "search",
+            "--brand",
+            "INVT",
+            "--series",
+            "GD200A",
+            "--model",
+            "GD200A-4T-1.5G",
+            "--code",
+            "P00.01",
+            "--keyword",
+            "运行命令",
+            "--source",
+            "manual",
+            "--status",
+            "approved",
+            "--limit",
+            "10",
+        ])
+
+        self.assertEqual(
+            args.command,
+            "search",
+        )
+
+        self.assertEqual(
+            args.brand,
+            "INVT",
+        )
+
+        self.assertEqual(
+            args.limit,
+            10,
+        )
+
+    def test_parser_search_export(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "search",
+            "--export",
+        ])
+
+        self.assertEqual(
+            args.export,
+            "AUTO",
+        )
+
+    def test_parser_search_custom_export(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "search",
+            "--export",
+            "reports/custom.json",
+        ])
+
+        self.assertEqual(
+            args.export,
+            "reports/custom.json",
+        )
+
+    def test_parser_detail(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "detail",
+            "--brand",
+            "INVT",
+            "--series",
+            "GD200A",
+            "--model",
+            "GD200A-4T-1.5G",
+            "--code",
+            "P00.01",
+        ])
+
+        self.assertEqual(
+            args.command,
+            "detail",
+        )
+
+        self.assertEqual(
+            args.code,
+            "P00.01",
+        )
+
+    def test_parser_stats(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "stats",
+        ])
+
+        self.assertEqual(
+            args.command,
+            "stats",
+        )
+
+    def test_parser_check(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "check",
+        ])
+
+        self.assertEqual(
+            args.command,
+            "check",
+        )
+
+    def test_parser_report(self):
+        parser = api.build_parser()
+
+        args = parser.parse_args([
+            "report",
+        ])
+
+        self.assertEqual(
+            args.command,
+            "report",
+        )
+
+
+# ============================================================
+# TEST 15: COMMAND EXECUTION
+# ============================================================
+
+class TestCommandExecution(ParameterQueryTestBase):
+
+    def test_run_search(self):
+        args = SimpleNamespace(
+            brand="INVT",
+            series=None,
+            model=None,
+            code=None,
+            keyword=None,
+            source=None,
+            status=None,
+            limit=100,
+            export=None,
+        )
+
+        with self.patch_records():
+            with patch.object(
+                api,
+                "display_search_results",
+                return_value=2,
+            ):
+                result = api.run_search(args)
+
+        self.assertEqual(result, 0)
+
+    def test_run_search_with_export(self):
+        args = SimpleNamespace(
+            brand="INVT",
+            series=None,
+            model=None,
+            code=None,
+            keyword=None,
+            source=None,
+            status=None,
+            limit=100,
+            export="AUTO",
+        )
+
+        with self.patch_records():
+            with patch.object(
+                api,
+                "display_search_results",
+            ):
+                with patch.object(
+                    api,
+                    "export_search_results",
+                    return_value="reports/query.json",
+                ) as mock_export:
+                    result = api.run_search(args)
+
+        self.assertEqual(result, 0)
+
+        mock_export.assert_called_once()
+
+    def test_run_detail_success(self):
+        args = SimpleNamespace(
+            brand="INVT",
+            series="GD200A",
+            model="GD200A-4T-1.5G",
+            code="P00.01",
+        )
+
+        with self.patch_records():
+            with patch.object(
+                api,
+                "display_parameter",
+            ):
+                result = api.run_detail(args)
+
+        self.assertEqual(result, 0)
+
+    def test_run_detail_not_found(self):
+        args = SimpleNamespace(
+            brand="INVT",
+            series="GD200A",
+            model="GD200A-4T-1.5G",
+            code="P99.99",
+        )
+
+        with self.patch_records():
+            output = StringIO()
+
+            with redirect_stdout(output):
+                result = api.run_detail(args)
+
+        self.assertEqual(result, 1)
+
+        self.assertIn(
+            "没有找到",
+            output.getvalue(),
+        )
+
+    @patch.object(api, "get_database_statistics")
+    def test_run_stats(self, mock_statistics):
+        mock_statistics.return_value = {
+            "total": 10,
+        }
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.run_stats()
+
+        self.assertEqual(result, 0)
+
+        self.assertIn(
+            "total",
+            output.getvalue(),
+        )
+
+    @patch.object(api, "get_database_integrity")
+    def test_run_check(self, mock_integrity):
+        mock_integrity.return_value = {
+            "passed": True,
+        }
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.run_check()
+
+        self.assertEqual(result, 0)
+
+        self.assertIn(
+            "passed",
+            output.getvalue(),
+        )
+
+    @patch.object(api, "generate_database_report")
+    @patch.object(api, "ensure_export_directory")
+    @patch.object(api, "save_json_file")
+    def test_run_report(
+        self,
+        mock_save,
+        mock_directory,
+        mock_report,
+    ):
+        mock_report.return_value = {
+            "statistics": {
+                "total": 10,
+            }
+        }
+
+        mock_directory.return_value = (
+            self.test_root
+        )
+
+        mock_save.return_value = (
+            str(self.test_root / "database_report.json")
+        )
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.run_report()
+
+        self.assertEqual(result, 0)
+
+        mock_save.assert_called_once()
+
+
+# ============================================================
+# TEST 16: MAIN ENTRY
+# ============================================================
+
+class TestMain(ParameterQueryTestBase):
+
+    def test_main_no_command(self):
+        output = StringIO()
+
+        with redirect_stdout(output):
+            result = api.main([])
+
+        self.assertEqual(result, 0)
+
+        self.assertIn(
+            "usage:",
+            output.getvalue(),
+        )
+
+    @patch.object(api, "run_search", return_value=0)
+    def test_main_search(self, mock_run):
+        result = api.main([
+            "search",
+            "--brand",
+            "INVT",
+        ])
+
+        self.assertEqual(result, 0)
+        mock_run.assert_called_once()
+
+    @patch.object(api, "run_detail", return_value=0)
+    def test_main_detail(self, mock_run):
+        result = api.main([
+            "detail",
+            "--brand",
+            "INVT",
+            "--series",
+            "GD200A",
+            "--model",
+            "GD200A-4T-1.5G",
+            "--code",
+            "P00.01",
+        ])
+
+        self.assertEqual(result, 0)
+        mock_run.assert_called_once()
+
+    @patch.object(api, "run_stats", return_value=0)
+    def test_main_stats(self, mock_run):
+        result = api.main([
+            "stats",
+        ])
+
+        self.assertEqual(result, 0)
+        mock_run.assert_called_once()
+
+    @patch.object(api, "run_check", return_value=0)
+    def test_main_check(self, mock_run):
+        result = api.main([
+            "check",
+        ])
+
+        self.assertEqual(result, 0)
+        mock_run.assert_called_once()
+
+    @patch.object(api, "run_report", return_value=0)
+    def test_main_report(self, mock_run):
+        result = api.main([
+            "report",
+        ])
+
+        self.assertEqual(result, 0)
+        mock_run.assert_called_once()
+
+    @patch.object(
+        api,
+        "run_search",
+        side_effect=RuntimeError("Test error"),
+    )
+    def test_main_exception(self, mock_run):
+        output = StringIO()
+
+        with redirect_stdout(StringIO()):
+            with redirect_stdout(output):
+                with patch("sys.stderr", output):
+                    result = api.main([
+                        "search",
+                    ])
+
+        self.assertEqual(result, 1)
+
+        self.assertIn(
+            "执行失败",
+            output.getvalue(),
+        )
+
+
+# ============================================================
+# TEST 17: READ ONLY SECURITY
+# ============================================================
+
+class TestReadOnlySecurity(ParameterQueryTestBase):
+
+    def test_query_module_has_no_database_write_api(self):
+        self.assertFalse(
+            hasattr(
+                api,
+                "update_parameter",
+            )
+        )
+
+        self.assertFalse(
+            hasattr(
+                api,
+                "delete_parameter",
+            )
+        )
+
+        self.assertFalse(
+            hasattr(
+                api,
+                "import_approved_parameters",
+            )
+        )
+
+    def test_search_does_not_modify_records(self):
+        original = json.dumps(
+            self.records,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+
+        with self.patch_records():
+            api.search_parameters(
+                brand="INVT",
+            )
+
+        after = json.dumps(
+            self.records,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+
+        self.assertEqual(
+            original,
+            after,
+        )
+
+    def test_format_does_not_modify_record(self):
+        record = self.records[0]
+
+        original = json.dumps(
+            record,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+
+        api.format_parameter(record)
+
+        after = json.dumps(
+            record,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+
+        self.assertEqual(
+            original,
+            after,
+        )
+
+    def test_export_marks_database_unmodified(self):
+        output_file = (
+            self.test_root
+            / "query.json"
+        )
+
+        api.export_search_results(
+            self.records[:1],
+            output_file,
+        )
+
+        with output_file.open(
+            "r",
+            encoding="utf-8",
+        ) as file:
+            data = json.load(file)
+
+        self.assertTrue(
+            data["security"]["read_only"]
+        )
+
+        self.assertFalse(
+            data["security"]["database_modified"]
+        )
+
+
+# ============================================================
+# TEST ENTRY POINT
+# ============================================================
 
 if __name__ == "__main__":
-
-    sys.exit(main())
+    unittest.main(
+        verbosity=2
+    )

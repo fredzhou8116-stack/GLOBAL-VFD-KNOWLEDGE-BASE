@@ -462,8 +462,7 @@ class TestSearchParameters(unittest.TestCase):
             len(result),
             1
         )
-
-        def test_search_by_keyword(self):
+    def test_search_by_keyword(self):
         result = api.search_parameters(
             keyword="运行频率"
         )

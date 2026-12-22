@@ -2,24 +2,32 @@
 # ============================================================
 # GLOBAL VFD KNOWLEDGE BASE
 # PROJECT HEALTH CHECKER
-# VERSION: V1.1
+# VERSION: V1.2
 #
-# V1.1 FIXES:
-# 1. Correct brands.json records field
-# 2. Use actual data_validator.run_validation()
-# 3. Verify manual delete confirmation mechanism
-# 4. Improve security configuration checks
-# 5. Preserve read-only production inspection
-# 6. Generate consistent JSON health reports
+# V1.2 FEATURES:
+# 1. Project directory and file checks
+# 2. JSON database structure checks
+# 3. Python syntax checks
+# 4. Core module import checks
+# 5. Critical module interface checks
+# 6. Parameter database integrity checks
+# 7. Data validator execution checks
+# 8. Processor and test coverage checks
+# 9. Security configuration checks
+# 10. GitHub Actions workflow checks
+# 11. Dependency configuration checks
+# 12. Consistent JSON health reports
 #
 # SAFETY:
-# - No production database modification
+# - Production database inspection is read-only
 # - No automatic parameter approval
 # - No automatic parameter deletion
-# - Manual review required
+# - No production parameter modification
+# - Manual review remains mandatory
 # ============================================================
 
 import argparse
+import ast
 import hashlib
 import importlib
 import json
@@ -31,12 +39,12 @@ from pathlib import Path
 
 
 # ============================================================
-# PROJECT CONFIGURATION
+# 1. PROJECT CONFIGURATION
 # ============================================================
 
 PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
 MODULE_NAME = "PROJECT HEALTH CHECKER"
-VERSION = "V1.1"
+VERSION = "V1.2"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,7 +60,7 @@ DEFAULT_REPORT_FILE = (
 
 
 # ============================================================
-# REQUIRED FILES
+# 2. REQUIRED FILES
 # ============================================================
 
 REQUIRED_FILES = [
@@ -105,7 +113,7 @@ REQUIRED_FILES = [
 
 
 # ============================================================
-# REQUIRED DIRECTORIES
+# 3. REQUIRED DIRECTORIES
 # ============================================================
 
 REQUIRED_DIRECTORIES = [
@@ -120,7 +128,7 @@ REQUIRED_DIRECTORIES = [
 
 
 # ============================================================
-# DATABASE CONFIGURATION
+# 4. DATABASE CONFIGURATION
 # ============================================================
 
 DATABASE_FILES = {
@@ -143,7 +151,7 @@ DATABASE_EXPECTED_FIELDS = {
 
 
 # ============================================================
-# CORE PYTHON MODULES
+# 5. CORE PYTHON MODULES
 # ============================================================
 
 CORE_MODULES = [
@@ -169,7 +177,144 @@ CORE_MODULES = [
 
 
 # ============================================================
-# SAFETY CONFIGURATION
+# 6. CRITICAL MODULE INTERFACES
+# ============================================================
+
+MODULE_INTERFACES = {
+    "collectors.official_sources": [
+        "get_brand_source",
+        "get_all_brands",
+        "create_collection_task",
+        "validate_sources",
+    ],
+
+    "collectors.pdf_downloader": [
+        "discover_pdf_links",
+        "download_pdf",
+        "collect_brand",
+    ],
+
+    "collectors.document_parser": [
+        "parse_pdf",
+        "parse_directory",
+    ],
+
+    "collectors.parameter_extractor": [
+        "extract_parameter_candidates",
+        "extract_table_candidates",
+        "extract_from_parsed_document",
+    ],
+
+    "processors.data_validator": [
+        "run_validation",
+    ],
+
+    "processors.parameter_quality_checker": [
+        "check_parameter_record",
+        "audit_parameters",
+        "audit_file",
+    ],
+
+    "processors.parameter_review_manager": [
+        "build_review_queue",
+        "review_parameter",
+        "get_approved_records",
+        "export_approved_parameters",
+    ],
+
+    "processors.parameter_database_manager": [
+        "load_database",
+        "search_parameters",
+        "update_parameter",
+        "delete_parameter",
+        "check_database_integrity",
+    ],
+
+    "processors.parameter_query_api": [
+        "search_parameters",
+        "get_parameter_detail",
+        "get_database_statistics",
+        "get_database_integrity",
+    ],
+
+    "processors.parameter_management_api": [
+        "update_parameter",
+        "delete_parameter",
+        "get_operation_logs",
+        "get_parameter_change_history",
+    ],
+
+    "processors.parameter_service": [
+        "get_service",
+        "reset_service",
+    ],
+
+    "processors.parameter_service_cli": [
+        "main",
+    ],
+
+    "processors.parameter_service_integration": [
+        "run_integration_checks",
+        "generate_integration_report",
+    ],
+
+    "processors.parameter_service_acceptance": [
+        "run_acceptance_tests",
+        "generate_acceptance_report",
+    ],
+
+    "processors.project_health_checker": [
+        "run_health_checks",
+        "generate_health_report",
+    ],
+}
+
+
+# ============================================================
+# 7. MODULE AND TEST COVERAGE
+# ============================================================
+
+MODULE_TEST_PAIRS = {
+    "processors.data_validator":
+        "tests/test_validator.py",
+
+    "processors.parameter_quality_checker":
+        "tests/test_parameter_quality_checker.py",
+
+    "processors.parameter_review_manager":
+        "tests/test_parameter_review_manager.py",
+
+    "processors.parameter_database_manager":
+        "tests/test_parameter_database_manager.py",
+
+    "processors.parameter_query_api":
+        "tests/test_parameter_query_api.py",
+
+    "processors.parameter_management_api":
+        "tests/test_parameter_management_api.py",
+
+    "processors.parameter_service":
+        "tests/test_parameter_service.py",
+
+    "processors.parameter_service_cli":
+        "tests/test_parameter_service_cli.py",
+
+    "processors.parameter_service_integration":
+        "tests/test_parameter_service_integration.py",
+
+    "processors.parameter_service_acceptance":
+        "tests/test_parameter_service_acceptance.py",
+
+    "processors.project_health_checker":
+        "tests/test_project_health_checker.py",
+
+    "collectors.parameter_extractor":
+        "tests/test_parameter_extractor.py",
+}
+
+
+# ============================================================
+# 8. SECURITY CONFIGURATION
 # ============================================================
 
 SAFETY_RULES = {
@@ -191,7 +336,7 @@ SAFETY_SOURCE_FILES = [
 
 
 # ============================================================
-# BASIC UTILITIES
+# 9. BASIC UTILITIES
 # ============================================================
 
 def current_time():
@@ -268,6 +413,13 @@ def make_check(
     }
 
 
+def ensure_project_root():
+    root_string = str(PROJECT_ROOT)
+
+    if root_string not in sys.path:
+        sys.path.insert(0, root_string)
+
+
 # ============================================================
 # CHECK 1: PROJECT DIRECTORIES
 # ============================================================
@@ -316,11 +468,10 @@ def check_required_files():
             and path.is_file()
         )
 
-        size = (
-            path.stat().st_size
-            if exists
-            else 0
-        )
+        try:
+            size = path.stat().st_size if exists else 0
+        except OSError:
+            size = 0
 
         passed = exists and size > 0
 
@@ -428,14 +579,27 @@ def validate_database_file(
             },
         )
 
+    invalid_records = [
+        index
+        for index, record in enumerate(records)
+        if not isinstance(record, dict)
+    ]
+
+    passed = len(invalid_records) == 0
+
     return make_check(
         name=f"database:{database_name}",
-        passed=True,
-        message="JSON database structure is valid",
+        passed=passed,
+        message=(
+            "JSON database structure is valid"
+            if passed
+            else "Database contains non-object records"
+        ),
         details={
             "file": relative_path,
             "record_field": required_field,
             "record_count": len(records),
+            "invalid_record_indexes": invalid_records,
             "sha256": calculate_sha256(path),
         },
     )
@@ -458,72 +622,193 @@ def check_json_databases():
 
 
 # ============================================================
-# CHECK 4: CORE MODULE IMPORTS
+# CHECK 4: PYTHON SOURCE SYNTAX
 # ============================================================
 
-def check_module_imports():
+def check_python_syntax():
     results = []
 
-    root_string = str(PROJECT_ROOT)
+    excluded_directories = {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "venv",
+    }
 
-    path_added = root_string not in sys.path
+    python_files = []
 
-    if path_added:
-        sys.path.insert(0, root_string)
+    for path in PROJECT_ROOT.rglob("*.py"):
+        relative_parts = path.relative_to(
+            PROJECT_ROOT
+        ).parts
 
-    try:
-        for module_name in CORE_MODULES:
-            try:
-                importlib.import_module(module_name)
+        if any(
+            part in excluded_directories
+            for part in relative_parts
+        ):
+            continue
 
-                results.append(
-                    make_check(
-                        name=f"module:{module_name}",
-                        passed=True,
-                        message="Module imported successfully",
-                    )
+        python_files.append(path)
+
+    if not python_files:
+        return [
+            make_check(
+                name="python_syntax",
+                passed=False,
+                message="No Python files found",
+            )
+        ]
+
+    for path in sorted(python_files):
+        relative_path = str(
+            path.relative_to(PROJECT_ROOT)
+        )
+
+        try:
+            source = path.read_text(
+                encoding="utf-8"
+            )
+
+            compile(
+                source,
+                str(path),
+                "exec",
+            )
+
+            results.append(
+                make_check(
+                    name=f"syntax:{relative_path}",
+                    passed=True,
+                    message="Python syntax is valid",
                 )
+            )
 
-            except Exception as error:
-                results.append(
-                    make_check(
-                        name=f"module:{module_name}",
-                        passed=False,
-                        message="Module import failed",
-                        details={
-                            "error_type": type(error).__name__,
-                            "error": str(error),
-                        },
-                    )
+        except Exception as error:
+            results.append(
+                make_check(
+                    name=f"syntax:{relative_path}",
+                    passed=False,
+                    message="Python syntax check failed",
+                    details={
+                        "error_type": type(error).__name__,
+                        "error": str(error),
+                    },
                 )
-
-    finally:
-        if path_added and root_string in sys.path:
-            sys.path.remove(root_string)
+            )
 
     return results
 
 
 # ============================================================
-# CHECK 5: PARAMETER DATABASE INTEGRITY
+# CHECK 5: CORE MODULE IMPORTS
+# ============================================================
+
+def check_module_imports():
+    results = []
+
+    ensure_project_root()
+
+    for module_name in CORE_MODULES:
+        try:
+            importlib.import_module(module_name)
+
+            results.append(
+                make_check(
+                    name=f"module:{module_name}",
+                    passed=True,
+                    message="Module imported successfully",
+                )
+            )
+
+        except Exception as error:
+            results.append(
+                make_check(
+                    name=f"module:{module_name}",
+                    passed=False,
+                    message="Module import failed",
+                    details={
+                        "error_type": type(error).__name__,
+                        "error": str(error),
+                    },
+                )
+            )
+
+    return results
+
+
+# ============================================================
+# CHECK 6: CRITICAL MODULE INTERFACES
+# ============================================================
+
+def check_module_interfaces():
+    results = []
+
+    ensure_project_root()
+
+    for module_name, expected_functions in (
+        MODULE_INTERFACES.items()
+    ):
+        try:
+            module = importlib.import_module(
+                module_name
+            )
+
+            missing_functions = [
+                function_name
+                for function_name in expected_functions
+                if not callable(
+                    getattr(module, function_name, None)
+                )
+            ]
+
+            passed = len(missing_functions) == 0
+
+            results.append(
+                make_check(
+                    name=f"interface:{module_name}",
+                    passed=passed,
+                    message=(
+                        "Critical module interfaces are available"
+                        if passed
+                        else "One or more required functions are missing"
+                    ),
+                    details={
+                        "expected_functions": expected_functions,
+                        "missing_functions": missing_functions,
+                    },
+                )
+            )
+
+        except Exception as error:
+            results.append(
+                make_check(
+                    name=f"interface:{module_name}",
+                    passed=False,
+                    message="Module interface inspection failed",
+                    details={
+                        "error_type": type(error).__name__,
+                        "error": str(error),
+                    },
+                )
+            )
+
+    return results
+
+
+# ============================================================
+# CHECK 7: PARAMETER DATABASE INTEGRITY
 # ============================================================
 
 def check_parameter_database_integrity():
-    root_string = str(PROJECT_ROOT)
-
-    path_added = root_string not in sys.path
-
-    if path_added:
-        sys.path.insert(0, root_string)
+    ensure_project_root()
 
     try:
         module = importlib.import_module(
             "processors.parameter_database_manager"
         )
 
-        if not hasattr(
-            module,
-            "check_database_integrity",
+        if not callable(
+            getattr(module, "check_database_integrity", None)
         ):
             return make_check(
                 name="parameter_database_integrity",
@@ -543,9 +828,7 @@ def check_parameter_database_integrity():
                 },
             )
 
-        passed = bool(
-            result.get("passed", False)
-        )
+        passed = result.get("passed") is True
 
         return make_check(
             name="parameter_database_integrity",
@@ -569,29 +852,22 @@ def check_parameter_database_integrity():
             },
         )
 
-    finally:
-        if path_added and root_string in sys.path:
-            sys.path.remove(root_string)
-
 
 # ============================================================
-# CHECK 6: ACTUAL DATA VALIDATOR INTERFACE
+# CHECK 8: ACTUAL DATA VALIDATOR INTERFACE
 # ============================================================
 
 def check_data_validator():
-    root_string = str(PROJECT_ROOT)
-
-    path_added = root_string not in sys.path
-
-    if path_added:
-        sys.path.insert(0, root_string)
+    ensure_project_root()
 
     try:
         module = importlib.import_module(
             "processors.data_validator"
         )
 
-        if not hasattr(module, "run_validation"):
+        if not callable(
+            getattr(module, "run_validation", None)
+        ):
             return make_check(
                 name="data_validator",
                 passed=False,
@@ -608,25 +884,27 @@ def check_data_validator():
             "result_type": type(result).__name__,
         }
 
-        if hasattr(module, "ERRORS"):
-            details["error_count"] = len(
-                module.ERRORS
-            )
+        for attribute in [
+            "ERRORS",
+            "WARNINGS",
+            "CHECKED_FILES",
+            "TOTAL_RECORDS",
+        ]:
+            if hasattr(module, attribute):
+                value = getattr(module, attribute)
 
-        if hasattr(module, "WARNINGS"):
-            details["warning_count"] = len(
-                module.WARNINGS
-            )
+                if attribute in [
+                    "ERRORS",
+                    "WARNINGS",
+                ]:
+                    details[
+                        attribute.lower() + "_count"
+                    ] = len(value)
 
-        if hasattr(module, "CHECKED_FILES"):
-            details["checked_files"] = (
-                module.CHECKED_FILES
-            )
-
-        if hasattr(module, "TOTAL_RECORDS"):
-            details["total_records"] = (
-                module.TOTAL_RECORDS
-            )
+                else:
+                    details[
+                        attribute.lower()
+                    ] = value
 
         return make_check(
             name="data_validator",
@@ -650,13 +928,63 @@ def check_data_validator():
             },
         )
 
-    finally:
-        if path_added and root_string in sys.path:
-            sys.path.remove(root_string)
+
+# ============================================================
+# CHECK 9: MODULE AND TEST COVERAGE
+# ============================================================
+
+def check_test_coverage():
+    results = []
+
+    for module_name, test_file in (
+        MODULE_TEST_PAIRS.items()
+    ):
+        module_path = (
+            PROJECT_ROOT
+            / (module_name.replace(".", "/") + ".py")
+        )
+
+        test_path = PROJECT_ROOT / test_file
+
+        module_exists = (
+            module_path.exists()
+            and module_path.is_file()
+        )
+
+        test_exists = (
+            test_path.exists()
+            and test_path.is_file()
+            and test_path.stat().st_size > 0
+        )
+
+        passed = (
+            module_exists
+            and test_exists
+        )
+
+        results.append(
+            make_check(
+                name=f"test_coverage:{module_name}",
+                passed=passed,
+                message=(
+                    "Module and corresponding test file exist"
+                    if passed
+                    else "Module or corresponding test file is missing"
+                ),
+                details={
+                    "module_file": str(module_path),
+                    "module_exists": module_exists,
+                    "test_file": test_file,
+                    "test_exists": test_exists,
+                },
+            )
+        )
+
+    return results
 
 
 # ============================================================
-# CHECK 7: SECURITY SOURCE FILES
+# CHECK 10: SECURITY SOURCE FILES
 # ============================================================
 
 def load_security_sources():
@@ -705,7 +1033,7 @@ def load_security_sources():
 
 
 # ============================================================
-# CHECK 8: SECURITY CONFIGURATION
+# CHECK 11: SECURITY CONFIGURATION
 # ============================================================
 
 def check_security_configuration():
@@ -720,6 +1048,7 @@ def check_security_configuration():
         r"automatic_approval\s*=\s*False",
         r"automatic_database_import\s*=\s*False",
         r"automatic_approval\s*:\s*False",
+        r"automatic_database_import\s*:\s*False",
     ]
 
     approval_disabled = any(
@@ -748,6 +1077,7 @@ def check_security_configuration():
         r"manual_review_required\s*=\s*True",
         r"manual_verification_required\s*=\s*True",
         r"manual_review_required\s*:\s*True",
+        r"manual_verification_required\s*:\s*True",
     ]
 
     manual_review_required = any(
@@ -782,39 +1112,45 @@ def check_security_configuration():
     deletion_guard_details = {}
 
     if management_path.exists():
-        management_source = management_path.read_text(
-            encoding="utf-8"
-        )
-
-        has_confirm_argument = bool(
-            re.search(
-                r"confirm\s*is\s*not\s*True|"
-                r"confirm\s*!=\s*True|"
-                r"confirm\s*==\s*False",
-                management_source,
-                flags=re.IGNORECASE,
+        try:
+            management_source = management_path.read_text(
+                encoding="utf-8"
             )
-        )
 
-        has_confirmation_text = (
-            "confirmation_text" in management_source
-        )
+            has_confirm_argument = bool(
+                re.search(
+                    r"confirm\s*is\s*not\s*True|"
+                    r"confirm\s*!=\s*True|"
+                    r"confirm\s*==\s*False",
+                    management_source,
+                    flags=re.IGNORECASE,
+                )
+            )
 
-        has_delete_prefix = (
-            "DELETE:" in management_source
-        )
+            has_confirmation_text = (
+                "confirmation_text" in management_source
+            )
 
-        deletion_guard_passed = (
-            has_confirm_argument
-            and has_confirmation_text
-            and has_delete_prefix
-        )
+            has_delete_prefix = (
+                "DELETE:" in management_source
+            )
 
-        deletion_guard_details = {
-            "confirm_argument_guard": has_confirm_argument,
-            "confirmation_text_guard": has_confirmation_text,
-            "delete_prefix_guard": has_delete_prefix,
-        }
+            deletion_guard_passed = (
+                has_confirm_argument
+                and has_confirmation_text
+                and has_delete_prefix
+            )
+
+            deletion_guard_details = {
+                "confirm_argument_guard": has_confirm_argument,
+                "confirmation_text_guard": has_confirmation_text,
+                "delete_prefix_guard": has_delete_prefix,
+            }
+
+        except Exception as error:
+            deletion_guard_details = {
+                "error": str(error),
+            }
 
     results.append(
         make_check(
@@ -829,42 +1165,98 @@ def check_security_configuration():
         )
     )
 
-    # Health checker must not call management operations.
+    # Health checker must not call database management operations.
     checker_path = Path(__file__)
 
-    checker_source = checker_path.read_text(
-        encoding="utf-8"
+    try:
+        checker_source = checker_path.read_text(
+            encoding="utf-8"
+        )
+
+        syntax_tree = ast.parse(checker_source)
+
+        forbidden_calls = {
+            "delete_parameter",
+            "update_parameter",
+            "import_approved_parameters",
+            "review_parameter",
+            "save_database",
+        }
+
+        dangerous_calls = []
+
+        for node in ast.walk(syntax_tree):
+            if not isinstance(node, ast.Call):
+                continue
+
+            function = node.func
+
+            if isinstance(function, ast.Name):
+                function_name = function.id
+
+            elif isinstance(function, ast.Attribute):
+                function_name = function.attr
+
+            else:
+                continue
+
+            if function_name in forbidden_calls:
+                dangerous_calls.append(
+                    function_name
+                )
+
+        dangerous_calls = sorted(
+            set(dangerous_calls)
+        )
+
+        results.append(
+            make_check(
+                name="security:health_checker_read_only",
+                passed=not dangerous_calls,
+                message=(
+                    "Health checker contains no direct database management calls"
+                    if not dangerous_calls
+                    else "Potential database management call detected"
+                ),
+                details={
+                    "detected_calls": dangerous_calls,
+                },
+            )
+        )
+
+    except Exception as error:
+        results.append(
+            make_check(
+                name="security:health_checker_read_only",
+                passed=False,
+                message="Unable to inspect health checker source",
+                details={
+                    "error": str(error),
+                },
+            )
+        )
+
+    # Confirm the declared security policy.
+    policy_passed = (
+        SAFETY_RULES["production_database_mutation"] is False
+        and SAFETY_RULES["automatic_approval"] is False
+        and SAFETY_RULES["automatic_delete"] is False
+        and SAFETY_RULES["manual_review_required"] is True
+        and SAFETY_RULES[
+            "manual_delete_confirmation_required"
+        ] is True
     )
-
-    forbidden_patterns = [
-        r"(?<![\w.])delete_parameter\s*\(",
-        r"(?<![\w.])update_parameter\s*\(",
-        r"(?<![\w.])import_approved_parameters\s*\(",
-        r"(?<![\w.])review_parameter\s*\(",
-    ]
-
-    dangerous_calls = []
-
-    for pattern in forbidden_patterns:
-        if re.search(
-            pattern,
-            checker_source,
-            flags=re.IGNORECASE,
-        ):
-            dangerous_calls.append(pattern)
 
     results.append(
         make_check(
-            name="security:health_checker_read_only",
-            passed=not dangerous_calls,
+            name="security:declared_safety_policy",
+            passed=policy_passed,
             message=(
-                "Health checker contains no direct management calls"
-                if not dangerous_calls
-                else "Potential database management call detected"
+                "Declared security policy is valid"
+                if policy_passed
+                else "Declared security policy is invalid"
             ),
-            details={
-                "detected_patterns": dangerous_calls,
-            },
+            details=SAFETY_RULES,
         )
     )
 
@@ -872,7 +1264,7 @@ def check_security_configuration():
 
 
 # ============================================================
-# CHECK 9: GITHUB ACTIONS
+# CHECK 12: GITHUB ACTIONS
 # ============================================================
 
 def check_github_actions():
@@ -895,9 +1287,17 @@ def check_github_actions():
             encoding="utf-8"
         )
 
-        has_python = "python" in content.lower()
-        has_unittest = "unittest" in content.lower()
-        has_install = "pip install" in content.lower()
+        has_python = (
+            "python" in content.lower()
+        )
+
+        has_unittest = (
+            "unittest" in content.lower()
+        )
+
+        has_install = (
+            "pip install" in content.lower()
+        )
 
         passed = (
             has_python
@@ -932,7 +1332,7 @@ def check_github_actions():
 
 
 # ============================================================
-# CHECK 10: HEALTH WORKFLOW
+# CHECK 13: PROJECT HEALTH WORKFLOW
 # ============================================================
 
 def check_health_workflow():
@@ -989,7 +1389,7 @@ def check_health_workflow():
 
 
 # ============================================================
-# CHECK 11: REQUIREMENTS
+# CHECK 14: REQUIREMENTS
 # ============================================================
 
 def check_requirements():
@@ -1042,7 +1442,7 @@ def check_requirements():
 
 
 # ============================================================
-# RUN ALL HEALTH CHECKS
+# 15. RUN ALL HEALTH CHECKS
 # ============================================================
 
 def run_health_checks():
@@ -1061,7 +1461,15 @@ def run_health_checks():
     )
 
     checks.extend(
+        check_python_syntax()
+    )
+
+    checks.extend(
         check_module_imports()
+    )
+
+    checks.extend(
+        check_module_interfaces()
     )
 
     checks.append(
@@ -1070,6 +1478,10 @@ def run_health_checks():
 
     checks.append(
         check_data_validator()
+    )
+
+    checks.extend(
+        check_test_coverage()
     )
 
     checks.extend(
@@ -1133,7 +1545,7 @@ def run_health_checks():
 
 
 # ============================================================
-# GENERATE HEALTH REPORT
+# 16. GENERATE HEALTH REPORT
 # ============================================================
 
 def generate_health_report(
@@ -1165,15 +1577,15 @@ def generate_health_report(
 
 
 # ============================================================
-# DISPLAY REPORT
+# 17. DISPLAY REPORT
 # ============================================================
 
 def display_report(report):
     print()
-    print("=" * 65)
+    print("=" * 70)
     print("GLOBAL VFD KNOWLEDGE BASE")
     print("PROJECT HEALTH CHECK REPORT")
-    print("=" * 65)
+    print("=" * 70)
 
     print(
         f"Version: {report.get('version')}"
@@ -1185,7 +1597,7 @@ def display_report(report):
 
     summary = report.get("summary", {})
 
-    print("-" * 65)
+    print("-" * 70)
 
     print(
         f"Total checks : {summary.get('total_checks', 0)}"
@@ -1203,7 +1615,7 @@ def display_report(report):
         f"Health rate  : {summary.get('health_rate', 0)}%"
     )
 
-    print("-" * 65)
+    print("-" * 70)
 
     for item in report.get("checks", []):
         status = (
@@ -1228,7 +1640,7 @@ def display_report(report):
                     f"       Details: {details}"
                 )
 
-    print("-" * 65)
+    print("-" * 70)
 
     if summary.get("success"):
         print("PROJECT STATUS: HEALTHY")
@@ -1248,10 +1660,14 @@ def display_report(report):
     )
 
     print(
+        "Manual review: REQUIRED"
+    )
+
+    print(
         "Inspection mode: READ ONLY"
     )
 
-    print("=" * 65)
+    print("=" * 70)
 
     if report.get("report_file"):
         print(
@@ -1262,14 +1678,14 @@ def display_report(report):
 
 
 # ============================================================
-# COMMAND LINE
+# 18. COMMAND LINE
 # ============================================================
 
 def build_parser():
     parser = argparse.ArgumentParser(
         description=(
             "GLOBAL VFD KNOWLEDGE BASE "
-            "PROJECT HEALTH CHECKER V1.1"
+            "PROJECT HEALTH CHECKER V1.2"
         )
     )
 
@@ -1296,7 +1712,7 @@ def build_parser():
 
 
 # ============================================================
-# MAIN
+# 19. MAIN
 # ============================================================
 
 def main(argv=None):

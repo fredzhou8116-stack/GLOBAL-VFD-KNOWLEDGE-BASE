@@ -1,0 +1,100 @@
+
+# ============================================================
+# GLOBAL VFD KNOWLEDGE BASE
+# PROJECT HEALTH CHECK WORKFLOW
+# VERSION: V1.0
+# ============================================================
+
+name: Project Health Check
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  project-health-check:
+    name: Project Health Check
+    runs-on: ubuntu-latest
+
+    steps:
+      # ------------------------------------------------------
+      # 1. Checkout repository
+      # ------------------------------------------------------
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------
+      # 2. Setup Python
+      # ------------------------------------------------------
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      # ------------------------------------------------------
+      # 3. Install dependencies
+      # ------------------------------------------------------
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # ------------------------------------------------------
+      # 4. Run complete unit tests
+      # ------------------------------------------------------
+
+      - name: Run unit tests
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+      # ------------------------------------------------------
+      # 5. Run project data validator
+      # ------------------------------------------------------
+
+      - name: Run database validator
+        run: |
+          python processors/data_validator.py
+
+      # ------------------------------------------------------
+      # 6. Run project health checker
+      # ------------------------------------------------------
+
+      - name: Run project health checker
+        run: |
+          python processors/project_health_checker.py
+
+      # ------------------------------------------------------
+      # 7. Verify health report
+      # ------------------------------------------------------
+
+      - name: Verify health report
+        run: |
+          python -c "import json; from pathlib import Path; p=Path('reports/project_health_report.json'); assert p.exists(), 'Health report missing'; d=json.loads(p.read_text(encoding='utf-8')); print(json.dumps(d['summary'], ensure_ascii=False, indent=2)); assert d['summary']['success'], 'Project health check failed'"
+
+      # ------------------------------------------------------
+      # 8. Upload health report
+      # ------------------------------------------------------
+
+      - name: Upload health report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-health-report
+          path: reports/project_health_report.json
+          if-no-files-found: warn
+          retention-days: 30

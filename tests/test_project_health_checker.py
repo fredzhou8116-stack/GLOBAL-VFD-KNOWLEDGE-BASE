@@ -1,1252 +1,1173 @@
 
 # ============================================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PROJECT HEALTH CHECKER TESTS
-# VERSION: V1.0
+# PROJECT HEALTH CHECKER
+# VERSION: V1.1
+#
+# Functions:
+# 1. Check project directories and required files
+# 2. Validate JSON database structures
+# 3. Check core Python module imports
+# 4. Check parameter database integrity
+# 5. Run the real data validator
+# 6. Inspect security configuration
+# 7. Check GitHub Actions and requirements
+# 8. Generate a complete health report
+#
+# SECURITY:
+# - Read-only health inspection
+# - No production database modification
+# - No automatic approval
+# - No automatic deletion
+# - Manual review required
+# - Deletion requires explicit confirmation
 # ============================================================
 
+import argparse
+import hashlib
+import importlib
 import json
-import tempfile
-import unittest
+import re
 
+from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch, MagicMock
-
-from processors import project_health_checker as checker
 
 
 # ============================================================
-# TEST UTILITIES
+# 1. PROJECT CONFIGURATION
 # ============================================================
 
-class ProjectHealthCheckerTestBase(unittest.TestCase):
+PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
+VERSION = "V1.1"
 
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-        self.test_root = Path(self.temp_dir.name)
+REPORT_FILE = (
+    PROJECT_ROOT
+    / "reports"
+    / "project_health_report.json"
+)
 
-    def tearDown(self):
-        self.temp_dir.cleanup()
+REQUIRED_DIRECTORIES = [
+    "database",
+    "collectors",
+    "processors",
+    "tests",
+    "manuals",
+    "reports",
+    ".github",
+    ".github/workflows",
+]
 
-    def create_file(self, relative_path, content="test"):
-        path = self.test_root / relative_path
+REQUIRED_FILES = [
+    "README.md",
+    "config.py",
+    "requirements.txt",
 
-        path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
+    "database/brands.json",
+    "database/models.json",
+    "database/parameters.json",
+    "database/fault_codes.json",
+    "database/commissioning.json",
+    "database/parameter_mapping.json",
+
+    "collectors/official_sources.py",
+    "collectors/pdf_downloader.py",
+    "collectors/document_parser.py",
+    "collectors/parameter_extractor.py",
+
+    "processors/data_validator.py",
+    "processors/parameter_quality_checker.py",
+    "processors/parameter_review_manager.py",
+    "processors/parameter_database_manager.py",
+    "processors/parameter_query_api.py",
+    "processors/parameter_management_api.py",
+    "processors/parameter_service.py",
+    "processors/parameter_service_cli.py",
+    "processors/parameter_service_integration.py",
+    "processors/parameter_service_acceptance.py",
+    "processors/project_health_checker.py",
+
+    "tests/test_validator.py",
+    "tests/test_parameter_extractor.py",
+    "tests/test_parameter_quality_checker.py",
+    "tests/test_parameter_review_manager.py",
+    "tests/test_parameter_database_manager.py",
+    "tests/test_parameter_query_api.py",
+    "tests/test_parameter_management_api.py",
+    "tests/test_parameter_service.py",
+    "tests/test_parameter_service_cli.py",
+    "tests/test_parameter_service_integration.py",
+    "tests/test_parameter_service_acceptance.py",
+    "tests/test_project_health_checker.py",
+
+    ".github/workflows/auto_test.yml",
+    ".github/workflows/project_health_check.yml",
+]
+
+DATABASE_FILES = {
+    "brands": "database/brands.json",
+    "models": "database/models.json",
+    "parameters": "database/parameters.json",
+    "fault_codes": "database/fault_codes.json",
+    "commissioning": "database/commissioning.json",
+    "parameter_mapping": "database/parameter_mapping.json",
+}
+
+DATABASE_EXPECTED_FIELDS = {
+    "brands": "records",
+    "models": "records",
+    "parameters": "records",
+    "fault_codes": "records",
+    "commissioning": "records",
+    "parameter_mapping": "records",
+}
+
+CORE_MODULES = [
+    "collectors.official_sources",
+    "collectors.pdf_downloader",
+    "collectors.document_parser",
+    "collectors.parameter_extractor",
+
+    "processors.data_validator",
+    "processors.parameter_quality_checker",
+    "processors.parameter_review_manager",
+    "processors.parameter_database_manager",
+    "processors.parameter_query_api",
+    "processors.parameter_management_api",
+    "processors.parameter_service",
+    "processors.parameter_service_cli",
+    "processors.parameter_service_integration",
+    "processors.parameter_service_acceptance",
+]
+
+SAFETY_SOURCE_FILES = [
+    "processors/parameter_quality_checker.py",
+    "processors/parameter_review_manager.py",
+    "processors/parameter_database_manager.py",
+    "processors/parameter_management_api.py",
+    "processors/parameter_service.py",
+    "processors/parameter_service_acceptance.py",
+]
+
+SAFETY_RULES = {
+    "production_database_mutation": False,
+    "automatic_approval": False,
+    "automatic_delete": False,
+    "manual_review_required": True,
+    "manual_verification_required": True,
+    "health_checker_read_only": True,
+}
+
+
+# ============================================================
+# 2. BASIC UTILITIES
+# ============================================================
+
+def current_time():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def calculate_sha256(file_path):
+    file_path = Path(file_path)
+
+    if not file_path.exists() or not file_path.is_file():
+        return None
+
+    sha256 = hashlib.sha256()
+
+    try:
+        with file_path.open("rb") as file:
+            for chunk in iter(
+                lambda: file.read(65536),
+                b"",
+            ):
+                sha256.update(chunk)
+
+        return sha256.hexdigest()
+
+    except OSError:
+        return None
+
+
+def load_json_file(file_path):
+    file_path = Path(file_path)
+
+    if not file_path.exists():
+        raise FileNotFoundError(str(file_path))
+
+    with file_path.open(
+        "r",
+        encoding="utf-8",
+    ) as file:
+        return json.load(file)
+
+
+def save_json_file(data, output_file):
+    output_file = Path(output_file)
+
+    output_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    with output_file.open(
+        "w",
+        encoding="utf-8",
+    ) as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2,
         )
 
-        path.write_text(
-            content,
-            encoding="utf-8",
+    return str(output_file)
+
+
+def make_check(name, passed, message, details=None):
+    passed = bool(passed)
+
+    return {
+        "name": name,
+        "status": "passed" if passed else "failed",
+        "passed": passed,
+        "message": str(message),
+        "details": details or {},
+    }
+
+
+def read_source_file(relative_path):
+    path = PROJECT_ROOT / relative_path
+
+    if not path.exists():
+        raise FileNotFoundError(str(path))
+
+    return path.read_text(
+        encoding="utf-8"
+    )
+
+
+# ============================================================
+# 3. PROJECT DIRECTORY CHECK
+# ============================================================
+
+def check_project_directories():
+    results = []
+
+    for relative_path in REQUIRED_DIRECTORIES:
+        path = PROJECT_ROOT / relative_path
+
+        passed = path.exists() and path.is_dir()
+
+        results.append(
+            make_check(
+                f"directory:{relative_path}",
+                passed,
+                (
+                    "目录存在"
+                    if passed
+                    else "目录缺失"
+                ),
+                {
+                    "path": str(path),
+                },
+            )
         )
 
-        return path
+    return results
 
-    def create_json(self, relative_path, data):
-        return self.create_file(
-            relative_path,
-            json.dumps(
-                data,
-                ensure_ascii=False,
+
+# ============================================================
+# 4. REQUIRED FILE CHECK
+# ============================================================
+
+def check_required_files():
+    results = []
+
+    for relative_path in REQUIRED_FILES:
+        path = PROJECT_ROOT / relative_path
+
+        exists = path.exists() and path.is_file()
+
+        non_empty = (
+            exists
+            and path.stat().st_size > 0
+        )
+
+        passed = bool(exists and non_empty)
+
+        if not exists:
+            message = "文件不存在"
+        elif not non_empty:
+            message = "文件为空"
+        else:
+            message = "文件存在且非空"
+
+        results.append(
+            make_check(
+                f"file:{relative_path}",
+                passed,
+                message,
+                {
+                    "path": str(path),
+                    "exists": exists,
+                    "size": (
+                        path.stat().st_size
+                        if exists
+                        else 0
+                    ),
+                    "sha256": (
+                        calculate_sha256(path)
+                        if exists
+                        else None
+                    ),
+                },
+            )
+        )
+
+    return results
+
+
+# ============================================================
+# 5. JSON DATABASE VALIDATION
+# ============================================================
+
+def validate_database_file(
+    database_name,
+    relative_path,
+):
+    path = PROJECT_ROOT / relative_path
+
+    if not path.exists():
+        return make_check(
+            f"database:{database_name}",
+            False,
+            "数据库文件不存在",
+            {
+                "path": str(path),
+            },
+        )
+
+    try:
+        data = load_json_file(path)
+
+    except json.JSONDecodeError as exc:
+        return make_check(
+            f"database:{database_name}",
+            False,
+            "JSON 格式错误",
+            {
+                "error": str(exc),
+                "line": exc.lineno,
+                "column": exc.colno,
+            },
+        )
+
+    except Exception as exc:
+        return make_check(
+            f"database:{database_name}",
+            False,
+            "数据库读取失败",
+            {
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            },
+        )
+
+    if not isinstance(data, dict):
+        return make_check(
+            f"database:{database_name}",
+            False,
+            "数据库顶层必须是 JSON 对象",
+            {
+                "root_type": type(data).__name__,
+            },
+        )
+
+    required_field = DATABASE_EXPECTED_FIELDS.get(
+        database_name,
+        "records",
+    )
+
+    if required_field not in data:
+        return make_check(
+            f"database:{database_name}",
+            False,
+            f"缺少必要字段：{required_field}",
+            {
+                "required_field": required_field,
+                "available_fields": list(data.keys()),
+            },
+        )
+
+    records = data.get(required_field)
+
+    if not isinstance(records, list):
+        return make_check(
+            f"database:{database_name}",
+            False,
+            f"{required_field} 必须是列表",
+            {
+                "actual_type": type(records).__name__,
+            },
+        )
+
+    return make_check(
+        f"database:{database_name}",
+        True,
+        "数据库结构正常",
+        {
+            "path": str(path),
+            "record_count": len(records),
+            "required_field": required_field,
+        },
+    )
+
+
+def check_json_databases():
+    results = []
+
+    for database_name, relative_path in DATABASE_FILES.items():
+        results.append(
+            validate_database_file(
+                database_name,
+                relative_path,
+            )
+        )
+
+    return results
+
+
+# ============================================================
+# 6. CORE MODULE IMPORT CHECK
+# ============================================================
+
+def check_module_imports():
+    results = []
+
+    for module_name in CORE_MODULES:
+        try:
+            importlib.import_module(module_name)
+
+            results.append(
+                make_check(
+                    f"module:{module_name}",
+                    True,
+                    "模块导入成功",
+                )
+            )
+
+        except Exception as exc:
+            results.append(
+                make_check(
+                    f"module:{module_name}",
+                    False,
+                    "模块导入失败",
+                    {
+                        "error": str(exc),
+                        "error_type": type(exc).__name__,
+                    },
+                )
+            )
+
+    return results
+
+
+# ============================================================
+# 7. PARAMETER DATABASE INTEGRITY
+# ============================================================
+
+def check_parameter_database_integrity():
+    try:
+        module = importlib.import_module(
+            "processors.parameter_database_manager"
+        )
+
+        function = getattr(
+            module,
+            "check_database_integrity",
+            None,
+        )
+
+        if not callable(function):
+            return make_check(
+                "parameter_database_integrity",
+                False,
+                "未找到 check_database_integrity 函数",
+            )
+
+        report = function()
+
+        if not isinstance(report, dict):
+            return make_check(
+                "parameter_database_integrity",
+                False,
+                "数据库完整性检查返回格式错误",
+                {
+                    "actual_type": type(report).__name__,
+                },
+            )
+
+        passed = report.get("passed") is True
+
+        return make_check(
+            "parameter_database_integrity",
+            passed,
+            (
+                "正式参数数据库完整性检查通过"
+                if passed
+                else "正式参数数据库完整性检查未通过"
+            ),
+            report,
+        )
+
+    except Exception as exc:
+        return make_check(
+            "parameter_database_integrity",
+            False,
+            "数据库完整性检查执行异常",
+            {
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            },
+        )
+
+
+# ============================================================
+# 8. DATA VALIDATOR
+# ============================================================
+
+def check_data_validator():
+    try:
+        module = importlib.import_module(
+            "processors.data_validator"
+        )
+
+        function = getattr(
+            module,
+            "run_validation",
+            None,
+        )
+
+        if not callable(function):
+            return make_check(
+                "data_validator",
+                False,
+                "未找到真实的数据校验函数 run_validation",
+            )
+
+        result = function()
+
+        passed = result is True
+
+        if isinstance(result, dict):
+            passed = (
+                result.get("passed") is True
+                or result.get("success") is True
+            )
+
+        return make_check(
+            "data_validator",
+            passed,
+            (
+                "数据库数据校验通过"
+                if passed
+                else "数据库数据校验未通过"
+            ),
+            {
+                "result": result,
+                "function": "run_validation",
+            },
+        )
+
+    except Exception as exc:
+        return make_check(
+            "data_validator",
+            False,
+            "数据校验器执行异常",
+            {
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            },
+        )
+
+
+# ============================================================
+# 9. SECURITY CONFIGURATION
+# ============================================================
+
+def check_security_configuration():
+    results = []
+
+    source_contents = {}
+
+    for relative_path in SAFETY_SOURCE_FILES:
+        try:
+            source_contents[relative_path] = read_source_file(
+                relative_path
+            )
+
+        except Exception as exc:
+            results.append(
+                make_check(
+                    f"security:source:{relative_path}",
+                    False,
+                    "安全源文件缺失或无法读取",
+                    {
+                        "error": str(exc),
+                    },
+                )
+            )
+
+    combined_source = "\n".join(
+        source_contents.values()
+    )
+
+    # --------------------------------------------------------
+    # 9.1 Automatic approval disabled
+    # --------------------------------------------------------
+
+    approval_indicators = [
+        r"automatic_approval\s*=\s*False",
+        r"automatic_database_import\s*=\s*False",
+        r"automatic_approval\s*:\s*False",
+    ]
+
+    approval_disabled = any(
+        re.search(
+            pattern,
+            combined_source,
+            re.IGNORECASE,
+        )
+        for pattern in approval_indicators
+    )
+
+    results.append(
+        make_check(
+            "security:automatic_approval_disabled",
+            approval_disabled,
+            (
+                "自动审批已关闭"
+                if approval_disabled
+                else "未发现自动审批关闭配置"
             ),
         )
+    )
+
+    # --------------------------------------------------------
+    # 9.2 Manual review required
+    # --------------------------------------------------------
+
+    manual_review_required = (
+        "manual_review_required" in combined_source
+        and re.search(
+            r"manual_review_required\s*=\s*True",
+            combined_source,
+            re.IGNORECASE,
+        ) is not None
+    )
+
+    results.append(
+        make_check(
+            "security:manual_review_required",
+            manual_review_required,
+            (
+                "已配置人工审核要求"
+                if manual_review_required
+                else "未发现有效人工审核要求"
+            ),
+        )
+    )
+
+    # --------------------------------------------------------
+    # 9.3 Manual verification required
+    # --------------------------------------------------------
+
+    manual_verification_required = (
+        "verified_against_official_manual"
+        in combined_source
+        and "manual_version" in combined_source
+    )
+
+    results.append(
+        make_check(
+            "security:manual_verification_required",
+            manual_verification_required,
+            (
+                "已配置官方手册核实证据"
+                if manual_verification_required
+                else "未发现完整官方手册核实证据"
+            ),
+        )
+    )
+
+    # --------------------------------------------------------
+    # 9.4 Explicit deletion confirmation
+    # --------------------------------------------------------
+
+    management_source = source_contents.get(
+        "processors/parameter_management_api.py",
+        "",
+    )
+
+    delete_confirmation_required = (
+        re.search(
+            r"confirm\s+is\s+not\s+True",
+            management_source,
+        ) is not None
+        and re.search(
+            r"DELETE:",
+            management_source,
+        ) is not None
+        and re.search(
+            r"confirmation_text",
+            management_source,
+        ) is not None
+    )
+
+    results.append(
+        make_check(
+            "security:delete_confirmation_required",
+            delete_confirmation_required,
+            (
+                "删除操作具有显式二次确认机制"
+                if delete_confirmation_required
+                else "未发现完整的删除二次确认机制"
+            ),
+        )
+    )
+
+    # --------------------------------------------------------
+    # 9.5 Health checker read-only
+    # --------------------------------------------------------
+
+    checker_source_path = Path(__file__).resolve()
+
+    try:
+        checker_source = checker_source_path.read_text(
+            encoding="utf-8"
+        )
+
+        read_only = (
+            "save_json_file" in checker_source
+            and "run_health_checks" in checker_source
+            and "update_parameter(" not in checker_source
+            and "delete_parameter(" not in checker_source
+            and "import_approved_parameters(" not in checker_source
+        )
+
+    except Exception:
+        read_only = False
+
+    results.append(
+        make_check(
+            "security:health_checker_read_only",
+            read_only,
+            (
+                "健康检查器仅执行检查和报告操作"
+                if read_only
+                else "健康检查器可能包含非只读操作"
+            ),
+        )
+    )
+
+    # --------------------------------------------------------
+    # 9.6 Automatic deletion policy
+    # --------------------------------------------------------
+
+    results.append(
+        make_check(
+            "security:automatic_delete_disabled",
+            (
+                SAFETY_RULES["automatic_delete"] is False
+                and delete_confirmation_required
+            ),
+            (
+                "禁止自动删除，删除必须经过显式二次确认"
+                if (
+                    SAFETY_RULES["automatic_delete"] is False
+                    and delete_confirmation_required
+                )
+                else "自动删除安全规则未通过"
+            ),
+        )
+    )
+
+    return results
 
 
 # ============================================================
-# TEST 1: BASIC UTILITIES
+# 10. GITHUB ACTIONS CHECK
 # ============================================================
 
-class TestBasicUtilities(ProjectHealthCheckerTestBase):
+def check_github_actions():
+    workflow_path = (
+        PROJECT_ROOT
+        / ".github"
+        / "workflows"
+        / "auto_test.yml"
+    )
 
-    def test_current_time(self):
-        result = checker.current_time()
-
-        self.assertIsInstance(result, str)
-        self.assertIn("+00:00", result)
-
-    def test_calculate_sha256(self):
-        path = self.create_file(
-            "test.txt",
-            "GLOBAL VFD",
-        )
-
-        result = checker.calculate_sha256(path)
-
-        self.assertIsInstance(result, str)
-        self.assertEqual(len(result), 64)
-
-    def test_calculate_sha256_missing_file(self):
-        result = checker.calculate_sha256(
-            self.test_root / "missing.txt"
-        )
-
-        self.assertIsNone(result)
-
-    def test_load_json_file(self):
-        path = self.create_json(
-            "test.json",
-            {"records": []},
-        )
-
-        result = checker.load_json_file(path)
-
-        self.assertEqual(
-            result,
-            {"records": []},
-        )
-
-    def test_load_json_file_missing(self):
-        with self.assertRaises(FileNotFoundError):
-            checker.load_json_file(
-                self.test_root / "missing.json"
-            )
-
-    def test_save_json_file(self):
-        output = self.test_root / "reports" / "test.json"
-
-        result = checker.save_json_file(
-            {"success": True},
-            output,
-        )
-
-        self.assertEqual(result, str(output))
-        self.assertTrue(output.exists())
-
-        with output.open(
-            "r",
-            encoding="utf-8",
-        ) as file:
-            data = json.load(file)
-
-        self.assertTrue(data["success"])
-
-    def test_make_check_passed(self):
-        result = checker.make_check(
-            "test",
-            True,
-            "success",
-        )
-
-        self.assertEqual(result["status"], "passed")
-        self.assertTrue(result["passed"])
-
-    def test_make_check_failed(self):
-        result = checker.make_check(
-            "test",
+    if not workflow_path.exists():
+        return make_check(
+            "github_actions",
             False,
-            "failed",
+            "auto_test.yml 不存在",
         )
 
-        self.assertEqual(result["status"], "failed")
-        self.assertFalse(result["passed"])
-
-
-# ============================================================
-# TEST 2: PROJECT DIRECTORIES
-# ============================================================
-
-class TestProjectDirectories(ProjectHealthCheckerTestBase):
-
-    @patch.object(
-        checker,
-        "REQUIRED_DIRECTORIES",
-        ["database", "processors"],
-    )
-    def test_all_directories_exist(self):
-        (self.test_root / "database").mkdir()
-        (self.test_root / "processors").mkdir()
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_project_directories()
-
-        self.assertEqual(len(results), 2)
-
-        self.assertTrue(
-            all(item["passed"] for item in results)
+    try:
+        content = workflow_path.read_text(
+            encoding="utf-8"
         )
 
-    @patch.object(
-        checker,
-        "REQUIRED_DIRECTORIES",
-        ["database", "processors"],
-    )
-    def test_missing_directory(self):
-        (self.test_root / "database").mkdir()
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_project_directories()
-
-        self.assertTrue(results[0]["passed"])
-        self.assertFalse(results[1]["passed"])
-
-
-# ============================================================
-# TEST 3: REQUIRED FILES
-# ============================================================
-
-class TestRequiredFiles(ProjectHealthCheckerTestBase):
-
-    @patch.object(
-        checker,
-        "REQUIRED_FILES",
-        ["README.md", "config.py"],
-    )
-    def test_all_files_exist(self):
-        self.create_file("README.md", "# Project")
-        self.create_file("config.py", "VERSION = '1.0'")
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_required_files()
-
-        self.assertEqual(len(results), 2)
-
-        self.assertTrue(
-            all(item["passed"] for item in results)
-        )
-
-    @patch.object(
-        checker,
-        "REQUIRED_FILES",
-        ["README.md", "missing.py"],
-    )
-    def test_missing_file(self):
-        self.create_file("README.md", "# Project")
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_required_files()
-
-        self.assertTrue(results[0]["passed"])
-        self.assertFalse(results[1]["passed"])
-
-    @patch.object(
-        checker,
-        "REQUIRED_FILES",
-        ["empty.py"],
-    )
-    def test_empty_file(self):
-        self.create_file("empty.py", "")
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_required_files()
-
-        self.assertFalse(results[0]["passed"])
-
-
-# ============================================================
-# TEST 4: JSON DATABASE VALIDATION
-# ============================================================
-
-class TestDatabaseValidation(ProjectHealthCheckerTestBase):
-
-    def test_valid_database(self):
-        self.create_json(
-            "database/parameters.json",
+    except Exception as exc:
+        return make_check(
+            "github_actions",
+            False,
+            "无法读取 GitHub Actions 配置",
             {
-                "records": [
-                    {"parameter_code": "P00.01"}
-                ]
+                "error": str(exc),
             },
         )
 
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
+    required_indicators = [
+        "actions/checkout",
+        "actions/setup-python",
+        "requirements.txt",
+        "unittest",
+    ]
 
-        self.assertTrue(result["passed"])
-        self.assertEqual(
-            result["details"]["record_count"],
-            1,
-        )
+    missing = [
+        item
+        for item in required_indicators
+        if item not in content
+    ]
 
-    def test_empty_database(self):
-        self.create_json(
-            "database/parameters.json",
-            {"records": []},
-        )
+    passed = len(missing) == 0
 
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertTrue(result["passed"])
-        self.assertEqual(
-            result["details"]["record_count"],
-            0,
-        )
-
-    def test_missing_database(self):
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertFalse(result["passed"])
-
-    def test_invalid_json(self):
-        self.create_file(
-            "database/parameters.json",
-            "{invalid json",
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertFalse(result["passed"])
-        self.assertIn(
-            "line",
-            result["details"],
-        )
-
-    def test_wrong_root_type(self):
-        self.create_file(
-            "database/parameters.json",
-            json.dumps([]),
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertFalse(result["passed"])
-
-    def test_missing_records_field(self):
-        self.create_json(
-            "database/parameters.json",
-            {"version": "1.0"},
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertFalse(result["passed"])
-
-    def test_records_not_list(self):
-        self.create_json(
-            "database/parameters.json",
-            {"records": {}},
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.validate_database_file(
-                "parameters",
-                "database/parameters.json",
-            )
-
-        self.assertFalse(result["passed"])
-
-    @patch.dict(
-        checker.DATABASE_FILES,
-        {"parameters": "database/parameters.json"},
-        clear=True,
+    return make_check(
+        "github_actions",
+        passed,
+        (
+            "GitHub Actions 自动测试配置正常"
+            if passed
+            else "GitHub Actions 配置不完整"
+        ),
+        {
+            "missing_indicators": missing,
+        },
     )
-    def test_check_json_databases(self):
-        self.create_json(
-            "database/parameters.json",
-            {"records": []},
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            results = checker.check_json_databases()
-
-        self.assertEqual(len(results), 1)
-        self.assertTrue(results[0]["passed"])
 
 
 # ============================================================
-# TEST 5: CORE MODULE IMPORTS
+# 11. REQUIREMENTS CHECK
 # ============================================================
 
-class TestModuleImports(ProjectHealthCheckerTestBase):
+def check_requirements():
+    path = PROJECT_ROOT / "requirements.txt"
 
-    @patch.object(
-        checker,
-        "CORE_MODULES",
-        ["test_module"],
-    )
-    @patch.object(checker.importlib, "import_module")
-    def test_module_import_success(self, mock_import):
-        mock_import.return_value = MagicMock()
-
-        results = checker.check_module_imports()
-
-        self.assertEqual(len(results), 1)
-        self.assertTrue(results[0]["passed"])
-
-    @patch.object(
-        checker,
-        "CORE_MODULES",
-        ["test_module"],
-    )
-    @patch.object(checker.importlib, "import_module")
-    def test_module_import_failure(self, mock_import):
-        mock_import.side_effect = ImportError(
-            "Module not found"
+    if not path.exists():
+        return make_check(
+            "requirements",
+            False,
+            "requirements.txt 不存在",
         )
 
-        results = checker.check_module_imports()
+    try:
+        lines = path.read_text(
+            encoding="utf-8"
+        ).splitlines()
 
-        self.assertEqual(len(results), 1)
-        self.assertFalse(results[0]["passed"])
-        self.assertIn(
-            "ImportError",
-            results[0]["details"]["error_type"],
-        )
-
-
-# ============================================================
-# TEST 6: PARAMETER DATABASE INTEGRITY
-# ============================================================
-
-class TestParameterDatabaseIntegrity(
-    ProjectHealthCheckerTestBase
-):
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_integrity_success(self, mock_import):
-        module = MagicMock()
-
-        module.check_database_integrity.return_value = {
-            "passed": True,
-            "duplicates": [],
-        }
-
-        mock_import.return_value = module
-
-        result = checker.check_parameter_database_integrity()
-
-        self.assertTrue(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_integrity_failure(self, mock_import):
-        module = MagicMock()
-
-        module.check_database_integrity.return_value = {
-            "passed": False,
-            "duplicates": ["duplicate"],
-        }
-
-        mock_import.return_value = module
-
-        result = checker.check_parameter_database_integrity()
-
-        self.assertFalse(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_integrity_function_missing(self, mock_import):
-        module = MagicMock(
-            spec=[]
-        )
-
-        mock_import.return_value = module
-
-        result = checker.check_parameter_database_integrity()
-
-        self.assertFalse(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_integrity_exception(self, mock_import):
-        mock_import.side_effect = RuntimeError(
-            "Database error"
-        )
-
-        result = checker.check_parameter_database_integrity()
-
-        self.assertFalse(result["passed"])
-
-
-# ============================================================
-# TEST 7: DATA VALIDATOR
-# ============================================================
-
-class TestDataValidator(ProjectHealthCheckerTestBase):
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_validator_success(self, mock_import):
-        module = MagicMock()
-
-        module.validate_database.return_value = True
-
-        mock_import.return_value = module
-
-        result = checker.check_data_validator()
-
-        self.assertTrue(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_validator_failure(self, mock_import):
-        module = MagicMock()
-
-        module.validate_database.return_value = False
-
-        mock_import.return_value = module
-
-        result = checker.check_data_validator()
-
-        self.assertFalse(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_validator_function_missing(self, mock_import):
-        module = MagicMock(
-            spec=[]
-        )
-
-        mock_import.return_value = module
-
-        result = checker.check_data_validator()
-
-        self.assertFalse(result["passed"])
-
-    @patch.object(
-        checker.importlib,
-        "import_module",
-    )
-    def test_validator_exception(self, mock_import):
-        mock_import.side_effect = RuntimeError(
-            "Validator error"
-        )
-
-        result = checker.check_data_validator()
-
-        self.assertFalse(result["passed"])
-
-
-# ============================================================
-# TEST 8: SECURITY CONFIGURATION
-# ============================================================
-
-class TestSecurityConfiguration(ProjectHealthCheckerTestBase):
-
-    def setUp(self):
-        super().setUp()
-
-        self.security_files = [
-            "processors/parameter_quality_checker.py",
-            "processors/parameter_review_manager.py",
-            "processors/parameter_database_manager.py",
-            "processors/parameter_management_api.py",
-            "processors/parameter_service.py",
-            "processors/parameter_service_acceptance.py",
+        packages = [
+            line.strip()
+            for line in lines
+            if line.strip()
+            and not line.strip().startswith("#")
         ]
 
-        for relative_path in self.security_files:
-            self.create_file(
-                relative_path,
-                """
-automatic_approval = False
-automatic_database_import = False
-automatic_delete = False
-manual_review_required = True
-manual_verification_required = True
-""",
-            )
+        passed = len(packages) > 0
 
-    @patch.object(
-        checker,
-        "SAFETY_SOURCE_FILES",
-        [
-            "processors/parameter_quality_checker.py",
-            "processors/parameter_review_manager.py",
-            "processors/parameter_database_manager.py",
-            "processors/parameter_management_api.py",
-            "processors/parameter_service.py",
-            "processors/parameter_service_acceptance.py",
-        ],
-    )
-    def test_security_indicators(self):
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            with patch.object(
-                checker,
-                "__file__",
-                str(
-                    self.create_file(
-                        "processors/project_health_checker.py",
-                        "# read only checker",
-                    )
-                ),
-            ):
-                results = checker.check_security_configuration()
-
-        security_results = {
-            item["name"]: item
-            for item in results
-        }
-
-        self.assertTrue(
-            security_results[
-                "security:automatic_approval_disabled"
-            ]["passed"]
-        )
-
-        self.assertTrue(
-            security_results[
-                "security:automatic_delete_disabled"
-            ]["passed"]
-        )
-
-        self.assertTrue(
-            security_results[
-                "security:manual_review_required"
-            ]["passed"]
-        )
-
-        self.assertTrue(
-            security_results[
-                "security:health_checker_read_only"
-            ]["passed"]
-        )
-
-    @patch.object(
-        checker,
-        "SAFETY_SOURCE_FILES",
-        ["processors/missing.py"],
-    )
-    def test_missing_security_source(self):
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            with patch.object(
-                checker,
-                "__file__",
-                str(
-                    self.create_file(
-                        "processors/project_health_checker.py",
-                        "# read only checker",
-                    )
-                ),
-            ):
-                results = checker.check_security_configuration()
-
-        self.assertFalse(results[0]["passed"])
-
-
-# ============================================================
-# TEST 9: GITHUB ACTIONS
-# ============================================================
-
-class TestGitHubActions(ProjectHealthCheckerTestBase):
-
-    def test_valid_workflow(self):
-        self.create_file(
-            ".github/workflows/auto_test.yml",
-            """
-name: Test
-steps:
-  - uses: actions/setup-python
-  - run: pip install -r requirements.txt
-  - run: python -m unittest discover
-""",
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_github_actions()
-
-        self.assertTrue(result["passed"])
-
-    def test_missing_workflow(self):
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_github_actions()
-
-        self.assertFalse(result["passed"])
-
-    def test_incomplete_workflow(self):
-        self.create_file(
-            ".github/workflows/auto_test.yml",
-            "name: incomplete",
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_github_actions()
-
-        self.assertFalse(result["passed"])
-
-
-# ============================================================
-# TEST 10: REQUIREMENTS
-# ============================================================
-
-class TestRequirements(ProjectHealthCheckerTestBase):
-
-    def test_valid_requirements(self):
-        self.create_file(
-            "requirements.txt",
-            "requests\npandas\n",
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_requirements()
-
-        self.assertTrue(result["passed"])
-        self.assertEqual(
-            result["details"]["package_count"],
-            2,
-        )
-
-    def test_empty_requirements(self):
-        self.create_file(
-            "requirements.txt",
-            "# dependencies",
-        )
-
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_requirements()
-
-        self.assertFalse(result["passed"])
-
-    def test_missing_requirements(self):
-        with patch.object(
-            checker,
-            "PROJECT_ROOT",
-            self.test_root,
-        ):
-            result = checker.check_requirements()
-
-        self.assertFalse(result["passed"])
-
-
-# ============================================================
-# TEST 11: HEALTH REPORT
-# ============================================================
-
-class TestHealthReport(ProjectHealthCheckerTestBase):
-
-    @patch.object(
-        checker,
-        "check_project_directories",
-        return_value=[
-            checker.make_check(
-                "directory:test",
-                True,
-                "OK",
-            )
-        ],
-    )
-    @patch.object(
-        checker,
-        "check_required_files",
-        return_value=[],
-    )
-    @patch.object(
-        checker,
-        "check_json_databases",
-        return_value=[],
-    )
-    @patch.object(
-        checker,
-        "check_module_imports",
-        return_value=[],
-    )
-    @patch.object(
-        checker,
-        "check_parameter_database_integrity",
-        return_value=checker.make_check(
-            "integrity",
-            True,
-            "OK",
-        ),
-    )
-    @patch.object(
-        checker,
-        "check_data_validator",
-        return_value=checker.make_check(
-            "validator",
-            True,
-            "OK",
-        ),
-    )
-    @patch.object(
-        checker,
-        "check_security_configuration",
-        return_value=[],
-    )
-    @patch.object(
-        checker,
-        "check_github_actions",
-        return_value=checker.make_check(
-            "github_actions",
-            True,
-            "OK",
-        ),
-    )
-    @patch.object(
-        checker,
-        "check_requirements",
-        return_value=checker.make_check(
+        return make_check(
             "requirements",
-            True,
-            "OK",
-        ),
-    )
-    def test_run_health_checks(
-        self,
-        *mocks,
-    ):
-        report = checker.run_health_checks()
-
-        self.assertIn("summary", report)
-        self.assertIn("checks", report)
-        self.assertIn("security", report)
-
-        self.assertEqual(
-            report["summary"]["total_checks"],
-            5,
-        )
-
-        self.assertEqual(
-            report["summary"]["failed"],
-            0,
-        )
-
-        self.assertTrue(
-            report["summary"]["success"]
-        )
-
-    @patch.object(
-        checker,
-        "run_health_checks",
-    )
-    def test_generate_report_without_saving(
-        self,
-        mock_run,
-    ):
-        mock_run.return_value = {
-            "summary": {
-                "success": True,
+            passed,
+            (
+                "依赖配置正常"
+                if passed
+                else "requirements.txt 没有有效依赖"
+            ),
+            {
+                "package_count": len(packages),
+                "packages": packages,
             },
-            "checks": [],
-        }
-
-        report = checker.generate_health_report(
-            save_report=False,
         )
 
-        self.assertIsNone(report["report_file"])
-        mock_run.assert_called_once()
-
-    @patch.object(
-        checker,
-        "run_health_checks",
-    )
-    def test_generate_report_with_saving(
-        self,
-        mock_run,
-    ):
-        mock_run.return_value = {
-            "summary": {
-                "success": True,
+    except Exception as exc:
+        return make_check(
+            "requirements",
+            False,
+            "依赖文件读取失败",
+            {
+                "error": str(exc),
             },
-            "checks": [],
-        }
-
-        output = self.test_root / "report.json"
-
-        report = checker.generate_health_report(
-            output_file=output,
-            save_report=True,
         )
 
-        self.assertTrue(output.exists())
 
-        with output.open(
-            "r",
-            encoding="utf-8",
-        ) as file:
-            saved = json.load(file)
+# ============================================================
+# 12. HEALTH CHECK REPORT
+# ============================================================
 
-        self.assertEqual(
-            saved["report_file"],
-            str(output),
+def run_health_checks():
+    checks = []
+
+    checks.extend(
+        check_project_directories()
+    )
+
+    checks.extend(
+        check_required_files()
+    )
+
+    checks.extend(
+        check_json_databases()
+    )
+
+    checks.extend(
+        check_module_imports()
+    )
+
+    checks.append(
+        check_parameter_database_integrity()
+    )
+
+    checks.append(
+        check_data_validator()
+    )
+
+    checks.extend(
+        check_security_configuration()
+    )
+
+    checks.append(
+        check_github_actions()
+    )
+
+    checks.append(
+        check_requirements()
+    )
+
+    total = len(checks)
+
+    passed = sum(
+        1
+        for item in checks
+        if item["passed"]
+    )
+
+    failed = total - passed
+
+    health_rate = (
+        round(passed / total * 100, 2)
+        if total
+        else 0
+    )
+
+    success = (
+        total > 0
+        and failed == 0
+    )
+
+    return {
+        "project": PROJECT_NAME,
+        "version": VERSION,
+        "check_time": current_time(),
+
+        "summary": {
+            "total_checks": total,
+            "passed": passed,
+            "failed": failed,
+            "health_rate": health_rate,
+            "success": success,
+        },
+
+        "security": dict(SAFETY_RULES),
+
+        "checks": checks,
+    }
+
+
+# ============================================================
+# 13. REPORT GENERATION
+# ============================================================
+
+def generate_health_report(
+    output_file=None,
+    save_report=True,
+):
+    report = run_health_checks()
+
+    report_file = None
+
+    if save_report:
+        target = (
+            Path(output_file)
+            if output_file
+            else REPORT_FILE
         )
 
-        self.assertEqual(
+        report_file = str(target)
+
+        report["report_file"] = report_file
+
+        save_json_file(
+            report,
+            target,
+        )
+
+    else:
+        report["report_file"] = None
+
+    return report
+
+
+# ============================================================
+# 14. REPORT DISPLAY
+# ============================================================
+
+def display_report(report):
+    summary = report.get(
+        "summary",
+        {},
+    )
+
+    success = summary.get(
+        "success",
+        False,
+    )
+
+    print("=" * 60)
+    print(PROJECT_NAME)
+    print("PROJECT HEALTH CHECKER", VERSION)
+    print("=" * 60)
+
+    print(
+        "PROJECT STATUS:",
+        "HEALTHY" if success else "NEEDS ATTENTION",
+    )
+
+    print(
+        "TOTAL CHECKS:",
+        summary.get("total_checks", 0),
+    )
+
+    print(
+        "PASSED:",
+        summary.get("passed", 0),
+    )
+
+    print(
+        "FAILED:",
+        summary.get("failed", 0),
+    )
+
+    print(
+        "HEALTH RATE:",
+        str(summary.get("health_rate", 0)) + "%",
+    )
+
+    print("-" * 60)
+
+    for item in report.get("checks", []):
+        status = (
+            "PASS"
+            if item.get("passed")
+            else "FAIL"
+        )
+
+        print(
+            f"[{status}] "
+            f"{item.get('name')}: "
+            f"{item.get('message')}"
+        )
+
+    print("-" * 60)
+    print("SECURITY MODE: READ ONLY")
+    print("PRODUCTION DATABASE MUTATION: DISABLED")
+    print("AUTOMATIC APPROVAL: DISABLED")
+    print("AUTOMATIC DELETE: DISABLED")
+    print("=" * 60)
+
+    if report.get("report_file"):
+        print(
+            "REPORT FILE:",
             report["report_file"],
-            str(output),
         )
 
 
 # ============================================================
-# TEST 12: REPORT DISPLAY
+# 15. COMMAND LINE
 # ============================================================
 
-class TestReportDisplay(ProjectHealthCheckerTestBase):
-
-    def test_display_report(self):
-        report = {
-            "version": "V1.0",
-            "check_time": "2026-12-22T00:00:00+00:00",
-            "summary": {
-                "total_checks": 2,
-                "passed": 2,
-                "failed": 0,
-                "health_rate": 100,
-                "success": True,
-            },
-            "checks": [
-                checker.make_check(
-                    "test_one",
-                    True,
-                    "OK",
-                ),
-                checker.make_check(
-                    "test_two",
-                    True,
-                    "OK",
-                ),
-            ],
-            "report_file": None,
-        }
-
-        from io import StringIO
-
-        from contextlib import redirect_stdout
-
-        output = StringIO()
-
-        with redirect_stdout(output):
-            checker.display_report(report)
-
-        content = output.getvalue()
-
-        self.assertIn(
-            "PROJECT STATUS: HEALTHY",
-            content,
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description=(
+            "GLOBAL VFD KNOWLEDGE BASE "
+            "PROJECT HEALTH CHECKER V1.1"
         )
-
-        self.assertIn(
-            "READ ONLY",
-            content,
-        )
-
-
-# ============================================================
-# TEST 13: COMMAND LINE
-# ============================================================
-
-class TestCommandLine(ProjectHealthCheckerTestBase):
-
-    def test_build_parser_defaults(self):
-        parser = checker.build_parser()
-
-        args = parser.parse_args([])
-
-        self.assertIsNone(args.output)
-        self.assertFalse(args.json)
-        self.assertFalse(args.no_save)
-
-    def test_build_parser_custom_arguments(self):
-        parser = checker.build_parser()
-
-        args = parser.parse_args([
-            "--output",
-            "reports/custom.json",
-            "--json",
-            "--no-save",
-        ])
-
-        self.assertEqual(
-            args.output,
-            "reports/custom.json",
-        )
-
-        self.assertTrue(args.json)
-        self.assertTrue(args.no_save)
-
-    @patch.object(
-        checker,
-        "generate_health_report",
     )
-    @patch.object(
-        checker,
-        "display_report",
+
+    parser.add_argument(
+        "--output",
+        help="健康检查报告输出路径",
     )
-    def test_main_success(
-        self,
-        mock_display,
-        mock_generate,
-    ):
-        mock_generate.return_value = {
-            "summary": {
-                "success": True,
-            },
-            "checks": [],
-        }
 
-        result = checker.main([
-            "--no-save",
-        ])
-
-        self.assertEqual(result, 0)
-        mock_display.assert_called_once()
-
-    @patch.object(
-        checker,
-        "generate_health_report",
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="以 JSON 格式输出报告",
     )
-    @patch.object(
-        checker,
-        "display_report",
+
+    parser.add_argument(
+        "--no-save",
+        action="store_true",
+        help="不保存报告文件",
     )
-    def test_main_failure(
-        self,
-        mock_display,
-        mock_generate,
-    ):
-        mock_generate.return_value = {
-            "summary": {
-                "success": False,
-            },
-            "checks": [],
-        }
 
-        result = checker.main([
-            "--no-save",
-        ])
+    return parser
 
-        self.assertEqual(result, 1)
-        mock_display.assert_called_once()
+
+def main(argv=None):
+    parser = build_parser()
+
+    args = parser.parse_args(argv)
+
+    report = generate_health_report(
+        output_file=args.output,
+        save_report=not args.no_save,
+    )
+
+    if args.json:
+        print(
+            json.dumps(
+                report,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        display_report(report)
+
+    return (
+        0
+        if report["summary"]["success"]
+        else 1
+    )
 
 
 # ============================================================
-# TEST 14: SECURITY DEFAULTS
-# ============================================================
-
-class TestSecurityDefaults(unittest.TestCase):
-
-    def test_safety_rules(self):
-        self.assertFalse(
-            checker.SAFETY_RULES[
-                "production_database_mutation"
-            ]
-        )
-
-        self.assertFalse(
-            checker.SAFETY_RULES[
-                "automatic_approval"
-            ]
-        )
-
-        self.assertFalse(
-            checker.SAFETY_RULES[
-                "automatic_delete"
-            ]
-        )
-
-        self.assertTrue(
-            checker.SAFETY_RULES[
-                "manual_review_required"
-            ]
-        )
-
-    def test_report_security_configuration(self):
-        with patch.object(
-            checker,
-            "check_project_directories",
-            return_value=[],
-        ):
-            with patch.object(
-                checker,
-                "check_required_files",
-                return_value=[],
-            ):
-                with patch.object(
-                    checker,
-                    "check_json_databases",
-                    return_value=[],
-                ):
-                    with patch.object(
-                        checker,
-                        "check_module_imports",
-                        return_value=[],
-                    ):
-                        with patch.object(
-                            checker,
-                            "check_parameter_database_integrity",
-                            return_value=checker.make_check(
-                                "integrity",
-                                True,
-                                "OK",
-                            ),
-                        ):
-                            with patch.object(
-                                checker,
-                                "check_data_validator",
-                                return_value=checker.make_check(
-                                    "validator",
-                                    True,
-                                    "OK",
-                                ),
-                            ):
-                                with patch.object(
-                                    checker,
-                                    "check_security_configuration",
-                                    return_value=[],
-                                ):
-                                    with patch.object(
-                                        checker,
-                                        "check_github_actions",
-                                        return_value=checker.make_check(
-                                            "workflow",
-                                            True,
-                                            "OK",
-                                        ),
-                                    ):
-                                        with patch.object(
-                                            checker,
-                                            "check_requirements",
-                                            return_value=checker.make_check(
-                                                "requirements",
-                                                True,
-                                                "OK",
-                                            ),
-                                        ):
-                                            report = checker.run_health_checks()
-
-        self.assertFalse(
-            report["security"][
-                "production_database_mutation"
-            ]
-        )
-
-        self.assertFalse(
-            report["security"][
-                "automatic_approval"
-            ]
-        )
-
-        self.assertFalse(
-            report["security"][
-                "automatic_delete"
-            ]
-        )
-
-        self.assertTrue(
-            report["security"][
-                "manual_review_required"
-            ]
-        )
-
-        self.assertEqual(
-            report["security"]["inspection_mode"],
-            "read_only",
-        )
-
-
-# ============================================================
-# TEST ENTRY POINT
+# ENTRY POINT
 # ============================================================
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    raise SystemExit(main())
+

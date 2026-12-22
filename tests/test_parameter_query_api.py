@@ -465,13 +465,29 @@ class TestSearchParameters(unittest.TestCase):
 
     def test_search_by_keyword(self):
 
-        result = api.search_parameters(
-            keyword="运行频率"
-        )
+    result = api.search_parameters(
+        keyword="运行频率"
+    )
 
-        self.assertEqual(
-            len(result),
-            1
+    self.assertEqual(
+        len(result),
+        2
+    )
+
+    for record in result:
+        self.assertTrue(
+            "运行频率" in str(
+                record.get("parameter_name", "")
+            )
+            or "运行频率" in str(
+                record.get("description", "")
+            )
+            or "运行频率" in str(
+                record.get("function", "")
+            )
+            or "运行频率" in str(
+                record.get("remark", "")
+            )
         )
 
     def test_search_by_source_keyword(self):

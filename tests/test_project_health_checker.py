@@ -902,7 +902,7 @@ class TestHealthReport(ProjectHealthCheckerTestBase):
 
         self.assertEqual(
             report["summary"]["total_checks"],
-            4,
+            5,
         )
 
         self.assertEqual(

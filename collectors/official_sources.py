@@ -337,7 +337,7 @@ MODEL_SOURCES = {
     # INVT GD200A Chinese Manual V3.0
     # -----------------------------------------
 
-    "INVT_GD200A_CN_V3_0": {
+    "INVT_GD200A": {
 
         "brand_code": "INVT",
         "brand_name": "英威腾",

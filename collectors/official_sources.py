@@ -1,10 +1,12 @@
+
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# OFFICIAL SOURCES V1.0
+# OFFICIAL SOURCES V1.1
 # 全球变频器官方资料来源库
 # =============================================
 
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 
 # =============================================
@@ -12,7 +14,7 @@ from datetime import datetime, timezone
 # =============================================
 
 PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
-VERSION = "V1.0"
+VERSION = "V1.1"
 
 LAST_UPDATED = datetime.now(
     timezone.utc
@@ -25,10 +27,6 @@ LAST_UPDATED = datetime.now(
 
 OFFICIAL_SOURCES = {
 
-    # -----------------------------------------
-    # 英威腾 INVT
-    # -----------------------------------------
-
     "INVT": {
         "brand_name": "英威腾",
         "english_name": "INVT",
@@ -37,7 +35,7 @@ OFFICIAL_SOURCES = {
         "official_website": "https://www.invt.com",
 
         "product_url":
-            "https://www.invt.com/variable-frequency-drive",
+            "https://www.invt.com/products/gd200a-series-vfd-21",
 
         "download_url":
             "https://www.invt.com/download",
@@ -60,11 +58,6 @@ OFFICIAL_SOURCES = {
         "requires_model_keyword": True,
         "requires_manual_verification": True
     },
-
-
-    # -----------------------------------------
-    # 台达 DELTA
-    # -----------------------------------------
 
     "DELTA": {
         "brand_name": "台达",
@@ -97,11 +90,6 @@ OFFICIAL_SOURCES = {
         "requires_model_keyword": True,
         "requires_manual_verification": True
     },
-
-
-    # -----------------------------------------
-    # ABB
-    # -----------------------------------------
 
     "ABB": {
         "brand_name": "ABB",
@@ -136,11 +124,6 @@ OFFICIAL_SOURCES = {
         "requires_manual_verification": True
     },
 
-
-    # -----------------------------------------
-    # 西门子 SIEMENS
-    # -----------------------------------------
-
     "SIEMENS": {
         "brand_name": "西门子",
         "english_name": "Siemens",
@@ -173,11 +156,6 @@ OFFICIAL_SOURCES = {
         "requires_model_keyword": True,
         "requires_manual_verification": True
     },
-
-
-    # -----------------------------------------
-    # 施耐德 SCHNEIDER
-    # -----------------------------------------
 
     "SCHNEIDER": {
         "brand_name": "施耐德",
@@ -212,11 +190,6 @@ OFFICIAL_SOURCES = {
         "requires_manual_verification": True
     },
 
-
-    # -----------------------------------------
-    # 三菱 MITSUBISHI
-    # -----------------------------------------
-
     "MITSUBISHI": {
         "brand_name": "三菱",
         "english_name": "Mitsubishi Electric",
@@ -250,11 +223,6 @@ OFFICIAL_SOURCES = {
         "requires_manual_verification": True
     },
 
-
-    # -----------------------------------------
-    # 汇川 INOVANCE
-    # -----------------------------------------
-
     "INOVANCE": {
         "brand_name": "汇川",
         "english_name": "Inovance",
@@ -287,11 +255,6 @@ OFFICIAL_SOURCES = {
         "requires_model_keyword": True,
         "requires_manual_verification": True
     },
-
-
-    # -----------------------------------------
-    # 丹佛斯 DANFOSS
-    # -----------------------------------------
 
     "DANFOSS": {
         "brand_name": "丹佛斯",
@@ -327,11 +290,6 @@ OFFICIAL_SOURCES = {
         "requires_manual_verification": True
     },
 
-
-    # -----------------------------------------
-    # 富士 FUJI
-    # -----------------------------------------
-
     "FUJI": {
         "brand_name": "富士",
         "english_name": "Fuji Electric",
@@ -364,11 +322,6 @@ OFFICIAL_SOURCES = {
         "requires_model_keyword": True,
         "requires_manual_verification": True
     },
-
-
-    # -----------------------------------------
-    # 安川 YASKAWA
-    # -----------------------------------------
 
     "YASKAWA": {
         "brand_name": "安川",
@@ -407,7 +360,69 @@ OFFICIAL_SOURCES = {
 
 
 # =============================================
-# 3. 统一采集规则
+# 3. 具体型号官方资料登记表
+# =============================================
+
+MODEL_SOURCES = {
+
+    "INVT_GD200A": {
+
+        "brand_code": "INVT",
+
+        "brand_name": "英威腾",
+
+        "series": "GD200A",
+
+        "model_name": "GD200A",
+
+        "model_keywords": [
+            "GD200A",
+            "GD200A Series",
+            "Goodrive200A"
+        ],
+
+        "document_type": "user_manual",
+
+        "document_title":
+            "GD200A Series VFD Manual",
+
+        "source_url":
+            "https://www.invt.com/uploads/file1/20260415/GD200A-Manual_EN_V2.9.pdf",
+
+        "product_url":
+            "https://www.invt.com/products/gd200a-series-vfd-21",
+
+        "download_center_url":
+            "https://www.invt.com/download",
+
+        "document_language": "English",
+
+        "document_version": "V2.9",
+
+        "version_verification_status":
+            "pending_cover_verification",
+
+        "source_verification_status":
+            "official_url_found",
+
+        "download_status": "pending",
+
+        "file_sha256": None,
+
+        "page_count": None,
+
+        "manual_verified": False,
+
+        "approved": False,
+
+        "requires_manual_verification": True
+    }
+
+}
+
+
+# =============================================
+# 4. 统一采集规则
 # =============================================
 
 COLLECTION_RULES = {
@@ -436,7 +451,11 @@ COLLECTION_RULES = {
 
     "require_page_number": True,
 
+    "require_file_sha256": True,
+
     "automatic_publish": False,
+
+    "automatic_approval": False,
 
     "manual_review_required": True,
 
@@ -444,15 +463,79 @@ COLLECTION_RULES = {
 
     "respect_robots_txt": True,
 
-    "respect_access_controls": True
+    "respect_access_controls": True,
+
+    "allow_unverified_source_import": False
 }
 
 
 # =============================================
-# 4. 获取品牌资料来源
+# 5. URL辅助检查
+# =============================================
+
+def is_valid_http_url(url):
+
+    if not isinstance(url, str):
+        return False
+
+    try:
+        parsed = urlparse(url.strip())
+
+        return (
+            parsed.scheme in ("http", "https")
+            and bool(parsed.netloc)
+        )
+
+    except Exception:
+        return False
+
+
+def normalize_domain(domain):
+
+    if not domain:
+        return ""
+
+    domain = domain.lower().strip()
+
+    if domain.startswith("www."):
+        domain = domain[4:]
+
+    return domain
+
+
+def is_official_domain(url, official_website):
+
+    if not is_valid_http_url(url):
+        return False
+
+    if not is_valid_http_url(official_website):
+        return False
+
+    url_domain = normalize_domain(
+        urlparse(url).hostname
+    )
+
+    official_domain = normalize_domain(
+        urlparse(official_website).hostname
+    )
+
+    if not url_domain or not official_domain:
+        return False
+
+    return (
+        url_domain == official_domain
+        or url_domain.endswith("." + official_domain)
+    )
+
+
+# =============================================
+# 6. 获取品牌资料来源
 # =============================================
 
 def get_brand_source(brand_code):
+
+    if not isinstance(brand_code, str):
+        return None
 
     brand_code = brand_code.upper().strip()
 
@@ -460,7 +543,7 @@ def get_brand_source(brand_code):
 
 
 # =============================================
-# 5. 获取全部品牌
+# 7. 获取全部品牌
 # =============================================
 
 def get_all_brands():
@@ -469,7 +552,7 @@ def get_all_brands():
 
 
 # =============================================
-# 6. 获取资料入口
+# 8. 获取资料入口
 # =============================================
 
 def get_download_url(brand_code):
@@ -483,7 +566,47 @@ def get_download_url(brand_code):
 
 
 # =============================================
-# 7. 生成资料采集任务
+# 9. 获取具体型号资料来源
+# =============================================
+
+def get_model_source(brand_code, model_name):
+
+    if not isinstance(brand_code, str):
+        return None
+
+    if not isinstance(model_name, str):
+        return None
+
+    brand_code = brand_code.upper().strip()
+    model_name = model_name.upper().strip()
+
+    for source in MODEL_SOURCES.values():
+
+        if (
+            source.get("brand_code") == brand_code
+            and source.get("model_name", "").upper()
+            == model_name
+        ):
+
+            return source.copy()
+
+    return None
+
+
+# =============================================
+# 10. 获取全部型号资料登记
+# =============================================
+
+def get_all_model_sources():
+
+    return {
+        key: value.copy()
+        for key, value in MODEL_SOURCES.items()
+    }
+
+
+# =============================================
+# 11. 创建品牌资料采集任务
 # =============================================
 
 def create_collection_task(brand_code, model_name=None):
@@ -508,7 +631,70 @@ def create_collection_task(brand_code, model_name=None):
 
 
 # =============================================
-# 8. 检查来源配置完整性
+# 12. 创建具体型号采集任务
+# =============================================
+
+def create_model_collection_task(brand_code, model_name):
+
+    base_task = create_collection_task(
+        brand_code,
+        model_name
+    )
+
+    if not base_task:
+        return None
+
+    model_source = get_model_source(
+        brand_code,
+        model_name
+    )
+
+    if not model_source:
+
+        base_task["model_source_found"] = False
+
+        base_task["task_status"] = "pending_source_discovery"
+
+        base_task["manual_verified"] = False
+
+        return base_task
+
+    base_task.update({
+
+        "model_source_found": True,
+
+        "series": model_source.get("series"),
+
+        "document_title":
+            model_source.get("document_title"),
+
+        "source_url":
+            model_source.get("source_url"),
+
+        "document_version":
+            model_source.get("document_version"),
+
+        "source_verification_status":
+            model_source.get("source_verification_status"),
+
+        "download_status":
+            model_source.get("download_status"),
+
+        "manual_verified":
+            model_source.get("manual_verified", False),
+
+        "approved":
+            model_source.get("approved", False),
+
+        "task_status": "pending_download"
+
+    })
+
+    return base_task
+
+
+# =============================================
+# 13. 检查品牌来源配置完整性
 # =============================================
 
 def validate_sources():
@@ -535,6 +721,39 @@ def validate_sources():
                     f"{brand_code}: 缺少字段 {field}"
                 )
 
+        official_website = source.get(
+            "official_website"
+        )
+
+        if not is_valid_http_url(official_website):
+
+            errors.append(
+                f"{brand_code}: Invalid official URL"
+            )
+
+        for field in [
+            "product_url",
+            "download_url",
+            "support_url"
+        ]:
+
+            url = source.get(field)
+
+            if not is_valid_http_url(url):
+
+                errors.append(
+                    f"{brand_code}: Invalid URL field {field}"
+                )
+
+            elif not is_official_domain(
+                url,
+                official_website
+            ):
+
+                errors.append(
+                    f"{brand_code}: URL domain is not under official website: {field}"
+                )
+
         if source.get("automation_mode") not in [
             "discover_only",
             "manual",
@@ -545,21 +764,124 @@ def validate_sources():
                 f"{brand_code}: automation_mode 不合法"
             )
 
+        if source.get("requires_manual_verification") is not True:
+
+            errors.append(
+                f"{brand_code}: 必须启用人工核验"
+            )
+
     return errors
 
 
 # =============================================
-# 9. 程序入口
+# 14. 检查具体型号资料来源
+# =============================================
+
+def validate_model_sources():
+
+    errors = []
+
+    for source_id, source in MODEL_SOURCES.items():
+
+        required_fields = [
+            "brand_code",
+            "series",
+            "model_name",
+            "document_title",
+            "source_url",
+            "document_type"
+        ]
+
+        for field in required_fields:
+
+            if not source.get(field):
+
+                errors.append(
+                    f"{source_id}: 缺少字段 {field}"
+                )
+
+        brand = OFFICIAL_SOURCES.get(
+            source.get("brand_code")
+        )
+
+        if not brand:
+
+            errors.append(
+                f"{source_id}: 未登记的品牌代码"
+            )
+
+            continue
+
+        source_url = source.get("source_url")
+
+        if not is_valid_http_url(source_url):
+
+            errors.append(
+                f"{source_id}: 官方资料URL无效"
+            )
+
+        elif not is_official_domain(
+            source_url,
+            brand.get("official_website")
+        ):
+
+            errors.append(
+                f"{source_id}: 资料来源不属于品牌官方网站域名"
+            )
+
+        if source.get("approved") is True:
+
+            errors.append(
+                f"{source_id}: 来源登记表不得直接批准参数入库"
+            )
+
+        if source.get("manual_verified") is not False:
+
+            errors.append(
+                f"{source_id}: 初始资料必须等待人工核验"
+            )
+
+    return errors
+
+
+# =============================================
+# 15. 综合来源检查
+# =============================================
+
+def validate_all_sources():
+
+    errors = []
+
+    errors.extend(
+        validate_sources()
+    )
+
+    errors.extend(
+        validate_model_sources()
+    )
+
+    return errors
+
+
+# =============================================
+# 16. 程序入口
 # =============================================
 
 if __name__ == "__main__":
 
-    print("=" * 55)
-    print("GLOBAL VFD KNOWLEDGE BASE")
-    print("OFFICIAL SOURCES V1.0")
-    print("=" * 55)
+    print("=" * 60)
+
+    print(PROJECT_NAME)
+
+    print("OFFICIAL SOURCES", VERSION)
+
+    print("=" * 60)
 
     print("品牌总数:", len(OFFICIAL_SOURCES))
+
+    print("型号资料登记数:", len(MODEL_SOURCES))
+
+    print("-" * 60)
 
     for brand_code, source in OFFICIAL_SOURCES.items():
 
@@ -571,9 +893,25 @@ if __name__ == "__main__":
             source["download_url"]
         )
 
-    errors = validate_sources()
+    print("-" * 60)
 
-    print("-" * 55)
+    print("具体型号资料:")
+
+    for source_id, source in MODEL_SOURCES.items():
+
+        print(
+            source_id,
+            "|",
+            source["document_title"],
+            "|",
+            source["document_version"],
+            "|",
+            source["source_verification_status"]
+        )
+
+    errors = validate_all_sources()
+
+    print("-" * 60)
 
     if errors:
 
@@ -586,4 +924,5 @@ if __name__ == "__main__":
 
         print("来源配置检查通过")
 
-    print("=" * 55)
+    print("=" * 60)
+

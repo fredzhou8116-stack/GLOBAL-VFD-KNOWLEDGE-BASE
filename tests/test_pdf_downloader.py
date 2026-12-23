@@ -390,45 +390,54 @@ class TestModelDownloadRestrictions(unittest.TestCase):
 
 class TestFileOverwriteProtection(unittest.TestCase):
 
-    def test_existing_file_is_not_overwritten(self):
+        def test_existing_file_is_not_overwritten(self):
 
         with tempfile.TemporaryDirectory() as temp_dir:
 
-            original_dir = downloader.MANUALS_DIR
+            model_folder = (
+                Path(temp_dir) / "INVT" / "GD200A"
+            )
 
-            try:
-                downloader.MANUALS_DIR = Path(temp_dir)
+            model_folder.mkdir(
+                parents=True,
+                exist_ok=True
+            )
 
-                existing_file = (
-                    Path(temp_dir) / "existing.pdf"
-                )
+            existing_file = (
+                model_folder / "existing.pdf"
+            )
 
-                existing_content = b"ORIGINAL FILE"
+            existing_content = b"ORIGINAL FILE"
 
-                existing_file.write_bytes(
-                    existing_content
-                )
+            existing_file.write_bytes(
+                existing_content
+            )
 
-                result = downloader.get_safe_final_path(
-                    existing_file
-                )
+            new_content = b"NEW DIFFERENT FILE"
 
-                self.assertNotEqual(
-                    result,
-                    existing_file
-                )
+            new_sha256 = hashlib.sha256(
+                new_content
+            ).hexdigest()
 
-                self.assertEqual(
-                    existing_file.read_bytes(),
-                    existing_content
-                )
+            result = downloader.get_safe_final_path(
+                model_folder,
+                "existing.pdf",
+                new_sha256
+            )
 
-            finally:
-                downloader.MANUALS_DIR = original_dir
+            self.assertNotEqual(
+                result,
+                existing_file
+            )
 
+            self.assertTrue(
+                result.name.startswith("existing_")
+            )
 
-class TestDownloadSafety(unittest.TestCase):
-
+            self.assertEqual(
+                existing_file.read_bytes(),
+                existing_content
+            )
     def test_download_requires_model(self):
 
         manifest = {

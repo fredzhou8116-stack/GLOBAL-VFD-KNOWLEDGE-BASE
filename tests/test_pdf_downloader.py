@@ -37,7 +37,7 @@ class TestProjectConstants(unittest.TestCase):
         self.assertTrue(downloader.PROJECT_NAME)
 
     def test_version_exists(self):
-        self.assertEqual(downloader.VERSION, "V1.2")
+        self.assertEqual(downloader.VERSION, "V1.3")
 
 
 class TestOfficialDomainValidation(unittest.TestCase):

@@ -216,7 +216,7 @@ class TestManifestManagement(unittest.TestCase):
 
                 self.assertIsInstance(loaded, dict)
                 self.assertIn("records", loaded)
-                self.assertEqual(loaded["version"], "V1.2")
+                self.assertEqual(loaded["version"], "V1.3")
             finally:
                 downloader.MANIFEST_FILE = original_file
 

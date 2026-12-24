@@ -463,6 +463,11 @@ def run_discover(brand):
 # 8. MODEL-RESTRICTED PDF DOWNLOAD
 # ============================================================
 
+
+# ============================================================
+# 8. MODEL-RESTRICTED PDF DOWNLOAD
+# ============================================================
+
 def run_collect(
     brand,
     model,
@@ -472,132 +477,96 @@ def run_collect(
     modules = load_project_modules()
 
     source_module = modules["sources"]
-
     downloader = modules["downloader"]
 
     brand = brand.upper().strip()
 
     if brand not in source_module.get_all_brands():
-
         raise ValueError(
             f"未配置品牌：{brand}"
         )
 
     if not model or not model.strip():
-
         raise ValueError(
             "必须提供具体型号，禁止无型号批量下载"
         )
 
     model = model.strip()
 
-    # 先发现官方 PDF 链接
-    links = downloader.discover_pdf_links(
-        brand
+    if max_files < 1:
+        raise ValueError(
+            "max_files 必须大于 0"
+        )
+
+    print("=" * 60)
+    print("GLOBAL VFD KNOWLEDGE BASE")
+    print("登记来源优先下载模式")
+    print("=" * 60)
+
+    print("品牌：", brand)
+    print("型号：", model)
+
+    # GD200A 指定使用登记的中文 V3.0 手册
+    source_options = {}
+
+    if brand == "INVT" and model.upper() == "GD200A":
+
+        source_options = {
+            "document_language": "Chinese",
+            "document_version": "V3.0",
+            "source_id": "INVT_GD200A"
+        }
+
+        print("指定来源：INVT_GD200A")
+        print("资料语言：Chinese")
+        print("资料版本：V3.0")
+
+    # 调用 PDF Downloader V1.3 正式采集入口
+    results = downloader.collect_brand(
+        brand_code=brand,
+        model_name=model,
+        max_files=max_files,
+        **source_options
     )
 
-    # 仅保留标题或 URL 中明确包含型号关键词的链接
-    model_key = model.lower()
-
-    matched_links = []
-
-    for item in links:
-
-        title = str(
-            item.get("title") or ""
-        ).lower()
-
-        url = str(
-            item.get("url") or ""
-        ).lower()
-
-        if model_key in title or model_key in url:
-
-            matched_links.append(item)
-
-    if not matched_links:
-
-        print(
-            f"没有发现标题或 URL 明确匹配型号 {model} 的 PDF。"
-        )
-
-        print(
-            "本次不下载任何文件，请检查官方资料入口或型号关键词。"
-        )
-
-        return 0
-
-    manifest = downloader.load_manifest()
-
-    results = []
-
-    for item in matched_links[:max_files]:
-
-        result = downloader.download_pdf(
-
-            brand_code=brand,
-
-            model_name=model,
-
-            pdf_url=item["url"],
-
-            title=item.get("title", ""),
-
-            manifest=manifest
-
-        )
-
-        results.append({
-
-            "brand_code": brand,
-
-            "model_name": model,
-
-            "url": item["url"],
-
-            "status": result.get("status"),
-
-            "reason": result.get("reason"),
-
-            "record": result.get("record"),
-
-            "sha256": result.get("sha256")
-
-        })
-
-        # 下载器成功时会保存 manifest
-        manifest = downloader.load_manifest()
-
-    # 修复原下载器报告函数中的全局变量缺失
+    # 生成下载报告
     downloader.PROJECT_NAME = PROJECT_NAME
-
     downloader.VERSION = VERSION
 
     downloader.save_report(results)
 
     success_count = sum(
         1 for item in results
-        if item["status"] == "success"
+        if item.get("status") in ("success", "duplicate")
     )
 
     print("=" * 60)
-
     print("PDF 下载任务完成")
-
     print("品牌：", brand)
-
     print("型号：", model)
+    print("结果数量：", len(results))
+    print("成功或已存在数量：", success_count)
 
-    print("匹配数量：", len(matched_links))
-
-    print("成功数量：", success_count)
-
-    print("报告：", REPORTS_DIR / "download_report.json")
+    for item in results:
+        print(
+            "状态：",
+            item.get("status"),
+            "|",
+            "来源：",
+            item.get("source_id"),
+            "|",
+            "原因：",
+            item.get("reason")
+        )
 
     print("=" * 60)
 
-    return 0
+    # 没有成功下载或已有文件时，让 GitHub Actions 显示失败
+    if success_count == 0:
+        print("[ERROR] 没有成功下载 PDF")
+        return 1
 
+    return 0
 
 # ============================================================
 # 9. PDF DOCUMENT PARSING

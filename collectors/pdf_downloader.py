@@ -1,7 +1,7 @@
 
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PDF DOWNLOADER V1.1
+# PDF DOWNLOADER V1.2
 # 官方变频器 PDF 资料下载器
 # =============================================
 
@@ -31,12 +31,18 @@ from collectors.official_sources import (
 )
 
 
+# V1.2 更新：
+# 1. robots.txt 检查支持自定义 User-Agent，网络/响应异常时默认拒绝。
+# 2. robots.txt 重定向必须保持原协议和主机，避免跨域跳转。
+# 3. 文件名冲突时逐级使用短 SHA256、完整 SHA256 和序号，避免覆盖。
+# 4. 保留原有官方域名、型号匹配、大小限制、SHA256 和人工审核机制。
+
 # =============================================
 # 1. 项目路径与参数
 # =============================================
 
 PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
-VERSION = "V1.1"
+VERSION = "V1.2"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -50,7 +56,7 @@ DOWNLOAD_REPORT_FILE = (
 )
 
 USER_AGENT = (
-    "GLOBAL-VFD-KNOWLEDGE-BASE/1.1 "
+    "GLOBAL-VFD-KNOWLEDGE-BASE/1.2 "
     "(public technical documentation collector)"
 )
 
@@ -66,7 +72,7 @@ ALLOWED_EXTENSIONS = {".pdf"}
 
 CHUNK_SIZE = 64 * 1024
 
-MANIFEST_VERSION = "V1.1"
+MANIFEST_VERSION = "V1.2"
 
 
 # =============================================
@@ -366,80 +372,63 @@ def save_manifest(manifest):
 ROBOTS_CACHE = {}
 
 
-def check_robots_permission(url):
+def check_robots_permission(url, user_agent=USER_AGENT):
+    """检查 robots.txt 是否允许访问；无法确认权限时默认拒绝。"""
 
     if not is_valid_http_url(url):
         return False
 
-    parsed = urllib.parse.urlparse(url)
+    if not isinstance(user_agent, str) or not user_agent.strip():
+        return False
 
-    robots_url = (
-        f"{parsed.scheme}://{parsed.netloc}/robots.txt"
-    )
+    parsed = urllib.parse.urlparse(url)
+    robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
 
     if robots_url not in ROBOTS_CACHE:
-
         parser = urllib.robotparser.RobotFileParser()
-
-        parser.set_url(
-            robots_url
-        )
+        parser.set_url(robots_url)
 
         try:
-
             response = SESSION.get(
                 robots_url,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=True
             )
 
-            final_url = response.url
-
-            final_host = urllib.parse.urlparse(
-                final_url
-            ).hostname
-
+            final_url = getattr(response, "url", robots_url)
+            final_parsed = urllib.parse.urlparse(final_url)
+            final_host = final_parsed.hostname
             original_host = parsed.hostname
 
+            # robots.txt 不允许通过跨域重定向绕过来源域名限制。
             if (
                 not final_host
                 or not original_host
                 or final_host.lower() != original_host.lower()
+                or final_parsed.scheme != parsed.scheme
             ):
-
                 return False
 
-            if response.status_code in [401, 403]:
-
+            if response.status_code in (401, 403):
                 return False
-
-            if response.status_code == 404:
-
+            elif response.status_code == 404:
+                # 服务器明确返回不存在，按无 robots 规则处理。
                 parser.parse([])
-
             elif response.status_code == 200:
-
-                parser.parse(
-                    response.text.splitlines()
-                )
-
+                parser.parse(response.text.splitlines())
             else:
-
-                # 无法确认访问规则时，不自动采集
+                # 无法确认访问规则时，不自动采集。
                 return False
 
         except requests.RequestException:
-
+            return False
+        except (AttributeError, TypeError, ValueError):
             return False
 
         ROBOTS_CACHE[robots_url] = parser
 
     parser = ROBOTS_CACHE[robots_url]
-
-    return parser.can_fetch(
-        USER_AGENT,
-        url
-    )
+    return parser.can_fetch(user_agent, url)
 
 
 # =============================================
@@ -841,29 +830,49 @@ def get_safe_final_path(
     filename,
     sha256
 ):
+    """生成不覆盖已有文件的目标路径。
 
-    final_path = model_folder / filename
+    优先使用原文件名；内容冲突时依次使用 SHA256 短/完整摘要，
+    若仍冲突则追加序号。相同内容始终返回已有文件路径。
+    """
 
-    if not final_path.exists():
-        return final_path
+    model_folder = Path(model_folder)
+    filename = safe_filename(filename)
+    sha256 = str(sha256).lower().strip()
 
-    existing_sha256 = calculate_sha256(
-        final_path
-    )
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ValueError("sha256 必须是 64 位十六进制字符串")
 
-    if existing_sha256 == sha256:
-        return final_path
+    original_path = model_folder / filename
+
+    if not original_path.exists():
+        return original_path
+
+    if calculate_sha256(original_path) == sha256:
+        return original_path
 
     path = Path(filename)
+    candidates = [
+        model_folder / f"{path.stem}_{sha256[:8]}{path.suffix}",
+        model_folder / f"{path.stem}_{sha256}{path.suffix}",
+    ]
 
-    new_name = (
-        path.stem
-        + "_"
-        + sha256[:8]
-        + path.suffix
-    )
+    for candidate in candidates:
+        if not candidate.exists():
+            return candidate
+        if calculate_sha256(candidate) == sha256:
+            return candidate
 
-    return model_folder / new_name
+    sequence = 2
+    while True:
+        candidate = model_folder / (
+            f"{path.stem}_{sha256}_{sequence}{path.suffix}"
+        )
+        if not candidate.exists():
+            return candidate
+        if calculate_sha256(candidate) == sha256:
+            return candidate
+        sequence += 1
 
 
 # =============================================

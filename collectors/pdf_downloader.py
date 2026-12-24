@@ -1,7 +1,7 @@
 
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PDF DOWNLOADER V1.2
+# PDF DOWNLOADER V1.3
 # 官方变频器 PDF 资料下载器
 # =============================================
 
@@ -37,12 +37,21 @@ from collectors.official_sources import (
 # 3. 文件名冲突时逐级使用短 SHA256、完整 SHA256 和序号，避免覆盖。
 # 4. 保留原有官方域名、型号匹配、大小限制、SHA256 和人工审核机制。
 
+# V1.3 更新：
+# 1. 优先使用 MODEL_SOURCES 中登记的具体型号 PDF source_url。
+# 2. 支持按 source_id、document_language、document_version 精确选择手册。
+# 3. 未指定版本时，优先选择版本较新且中文优先的登记资料。
+# 4. 已登记直链下载失败时不回退到其他未经指定的链接。
+# 5. 下载清单记录 source_id、语言、登记版本和标题，仍必须人工核验。
+# 6. 没有登记型号直链时，保留 V1.2 官方下载中心发现流程。
+
+
 # =============================================
 # 1. 项目路径与参数
 # =============================================
 
 PROJECT_NAME = "GLOBAL VFD KNOWLEDGE BASE"
-VERSION = "V1.2"
+VERSION = "V1.3"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -56,7 +65,7 @@ DOWNLOAD_REPORT_FILE = (
 )
 
 USER_AGENT = (
-    "GLOBAL-VFD-KNOWLEDGE-BASE/1.2 "
+    "GLOBAL-VFD-KNOWLEDGE-BASE/1.3 "
     "(public technical documentation collector)"
 )
 
@@ -72,7 +81,7 @@ ALLOWED_EXTENSIONS = {".pdf"}
 
 CHUNK_SIZE = 64 * 1024
 
-MANIFEST_VERSION = "V1.2"
+MANIFEST_VERSION = "V1.3"
 
 
 # =============================================
@@ -821,6 +830,124 @@ def matches_model(
     )
 
 
+
+
+# =============================================
+# 17A. 获取登记的具体型号资料
+# =============================================
+
+def get_registered_model_sources(
+    brand_code,
+    model_name,
+    document_language=None,
+    document_version=None,
+    source_id=None
+):
+    """从 MODEL_SOURCES 读取指定品牌/型号的登记资料。"""
+
+    brand_code = str(brand_code or "").upper().strip()
+    model_name = str(model_name or "").strip()
+
+    if not brand_code or not model_name:
+        return []
+
+    matches = []
+
+    for key, item in MODEL_SOURCES.items():
+        if not isinstance(item, dict):
+            continue
+
+        if str(item.get("brand_code", "")).upper().strip() != brand_code:
+            continue
+
+        if str(item.get("model_name", "")).strip().lower() != model_name.lower():
+            continue
+
+        if source_id and str(key) != str(source_id):
+            continue
+
+        if document_language:
+            if str(item.get("document_language", "")).strip().lower() != str(document_language).strip().lower():
+                continue
+
+        if document_version:
+            if str(item.get("document_version", "")).strip().upper() != str(document_version).strip().upper():
+                continue
+
+        matches.append((key, item))
+
+    def version_key(pair):
+        key, item = pair
+        version = str(item.get("document_version", ""))
+        numbers = re.findall(r"\d+", version)
+        version_tuple = tuple(int(x) for x in numbers) if numbers else ()
+        language = str(item.get("document_language", "")).strip().lower()
+        is_chinese = language in {
+            "chinese", "中文", "简体中文", "simplified chinese"
+        }
+        return (version_tuple, int(is_chinese), str(key))
+
+    matches.sort(key=version_key, reverse=True)
+    return matches
+
+
+def build_registered_filename(model_source):
+    """根据登记标题、语言和版本生成清晰且安全的 PDF 文件名。"""
+
+    title = str(
+        model_source.get("document_title")
+        or model_source.get("model_name")
+        or "manual"
+    ).strip()
+
+    version = str(model_source.get("document_version") or "").strip()
+    language = str(model_source.get("document_language") or "").strip()
+
+    parts = [title]
+    if version:
+        parts.append(version)
+    if language:
+        parts.append(language)
+
+    return safe_filename("_".join(parts)) + ".pdf"
+
+
+def validate_registered_model_source(
+    brand_code,
+    model_name,
+    source_id,
+    model_source
+):
+    """校验型号登记项，不把登记状态误当成已核验/已批准。"""
+
+    if not isinstance(model_source, dict):
+        return False, "型号来源记录格式错误"
+
+    if str(model_source.get("brand_code", "")).upper().strip() != str(brand_code).upper().strip():
+        return False, "型号来源品牌代码不匹配"
+
+    if str(model_source.get("model_name", "")).strip().lower() != str(model_name).strip().lower():
+        return False, "型号来源型号不匹配"
+
+    source_url = model_source.get("source_url")
+    if not is_valid_http_url(source_url):
+        return False, "型号来源 source_url 无效"
+
+    if not str(source_url).lower().startswith("https://"):
+        return False, "型号来源必须使用 HTTPS"
+
+    if not urllib.parse.urlparse(source_url).path.lower().endswith(".pdf"):
+        return False, "登记的 source_url 不是 PDF 直链"
+
+    if not is_trusted_brand_url(source_url, brand_code):
+        return False, "型号 source_url 不属于品牌官方域名白名单"
+
+    if model_source.get("requires_manual_verification", True) is not True:
+        return False, "型号资料必须启用人工核验"
+
+    return True, None
+
+
 # =============================================
 # 18. 下载文件名冲突处理
 # =============================================
@@ -884,7 +1011,9 @@ def download_pdf(
     model_name,
     pdf_url,
     title,
-    manifest
+    manifest,
+    model_source=None,
+    filename_hint=None
 ):
 
     brand_code = str(
@@ -983,9 +1112,11 @@ def download_pdf(
         pdf_url
     )
 
-    filename = Path(
-        urllib.parse.unquote(parsed.path)
-    ).name
+    filename = (
+        str(filename_hint).strip()
+        if filename_hint
+        else Path(urllib.parse.unquote(parsed.path)).name
+    )
 
     if not filename.lower().endswith(".pdf"):
 
@@ -1205,6 +1336,30 @@ def download_pdf(
 
                 "document_title": title,
 
+                "source_id": (
+                    model_source.get("source_id")
+                    if isinstance(model_source, dict)
+                    else None
+                ),
+
+                "document_language": (
+                    model_source.get("document_language")
+                    if isinstance(model_source, dict)
+                    else None
+                ),
+
+                "registered_document_version": (
+                    model_source.get("document_version")
+                    if isinstance(model_source, dict)
+                    else None
+                ),
+
+                "source_verification_status": (
+                    model_source.get("source_verification_status")
+                    if isinstance(model_source, dict)
+                    else "portal_discovery"
+                ),
+
                 "filename": final_path.name,
 
                 "local_path": str(
@@ -1402,12 +1557,19 @@ def save_report(results):
 def collect_brand(
     brand_code,
     model_name=None,
-    max_files=20
+    max_files=20,
+    document_language=None,
+    document_version=None,
+    source_id=None
 ):
+    """采集指定品牌/型号资料。
 
-    brand_code = str(
-        brand_code
-    ).upper().strip()
+    有 MODEL_SOURCES 登记项时，优先且仅使用登记的 source_url；
+    不会在直链失败后静默改用其他网页链接。
+    没有登记项时，才沿用官方资料入口发现流程。
+    """
+
+    brand_code = str(brand_code).upper().strip()
 
     task = create_collection_task(
         brand_code,
@@ -1415,11 +1577,7 @@ def collect_brand(
     )
 
     if not task:
-
-        print(
-            f"[ERROR] 未配置品牌: {brand_code}"
-        )
-
+        print(f"[ERROR] 未配置品牌: {brand_code}")
         return []
 
     if (
@@ -1427,120 +1585,129 @@ def collect_brand(
         or isinstance(max_files, bool)
         or max_files <= 0
     ):
-
-        print(
-            "[ERROR] max_files 必须是正整数"
-        )
-
+        print("[ERROR] max_files 必须是正整数")
         return []
 
-    links = discover_pdf_links(
-        brand_code
+    if not model_name:
+        links = discover_pdf_links(brand_code)
+        print("[INFO] 未指定型号，只进行资料发现，不下载文件")
+        return [
+            {
+                "brand_code": brand_code,
+                "model_name": None,
+                "url": item.get("url"),
+                "status": "skipped_model_required",
+                "reason": "必须指定具体型号并匹配关键词"
+            }
+            for item in links[:max_files]
+        ]
+
+    registered = get_registered_model_sources(
+        brand_code=brand_code,
+        model_name=model_name,
+        document_language=document_language,
+        document_version=document_version,
+        source_id=source_id
     )
+
+    if registered:
+        # 默认只处理排序后的第一条，避免一次调用意外下载多个语言/版本。
+        selected_id, selected_source = registered[0]
+        valid, reason = validate_registered_model_source(
+            brand_code,
+            model_name,
+            selected_id,
+            selected_source
+        )
+
+        if not valid:
+            return [{
+                "brand_code": brand_code,
+                "model_name": model_name,
+                "source_id": selected_id,
+                "status": "rejected",
+                "reason": reason
+            }]
+
+        pdf_url = selected_source["source_url"]
+
+        # 明确检查 robots.txt；下载函数还会在请求和最终重定向后复核。
+        if not check_robots_permission(pdf_url):
+            return [{
+                "brand_code": brand_code,
+                "model_name": model_name,
+                "source_id": selected_id,
+                "url": pdf_url,
+                "status": "rejected",
+                "reason": "登记的 source_url 未通过 robots.txt 检查"
+            }]
+
+        manifest = load_manifest()
+        source_metadata = dict(selected_source)
+        source_metadata["source_id"] = selected_id
+
+        result = download_pdf(
+            brand_code=brand_code,
+            model_name=model_name,
+            pdf_url=pdf_url,
+            title=selected_source.get("document_title") or selected_id,
+            manifest=manifest,
+            model_source=source_metadata,
+            filename_hint=build_registered_filename(selected_source)
+        )
+
+        return [{
+            "brand_code": brand_code,
+            "model_name": model_name,
+            "source_id": selected_id,
+            "document_language": selected_source.get("document_language"),
+            "document_version": selected_source.get("document_version"),
+            "url": pdf_url,
+            "status": result.get("status", "failed"),
+            "reason": result.get("reason"),
+            "sha256": result.get("sha256"),
+            "record": result.get("record")
+        }]
+
+    # 没有已登记直链时，才保留原有下载中心发现方式。
+    links = discover_pdf_links(brand_code)
+    matched_links = [
+        item for item in links
+        if matches_model(item, brand_code, model_name)
+    ]
+
+    if not matched_links:
+        print(f"[INFO] 未发现匹配型号 {model_name} 的 PDF")
+        return [{
+            "brand_code": brand_code,
+            "model_name": model_name,
+            "status": "skipped_model_mismatch",
+            "reason": "没有登记的型号直链，也没有找到匹配具体型号关键词的 PDF"
+        }]
 
     results = []
 
-    if not model_name:
-
-        print(
-            "[INFO] 未指定型号，只进行资料发现，不下载文件"
-        )
-
-        return [
-
-            {
-
-                "brand_code": brand_code,
-
-                "model_name": None,
-
-                "url": item.get("url"),
-
-                "status": "skipped_model_required",
-
-                "reason": "必须指定具体型号并匹配关键词"
-
-            }
-
-            for item in links[:max_files]
-
-        ]
-
-    matched_links = []
-
-    for item in links:
-
-        if matches_model(
-            item,
-            brand_code,
-            model_name
-        ):
-
-            matched_links.append(
-                item
-            )
-
-    if not matched_links:
-
-        print(
-            f"[INFO] 未发现匹配型号 {model_name} 的 PDF"
-        )
-
-        return [
-
-            {
-
-                "brand_code": brand_code,
-
-                "model_name": model_name,
-
-                "status": "skipped_model_mismatch",
-
-                "reason": "没有找到匹配具体型号关键词的 PDF"
-
-            }
-
-        ]
-
     for item in matched_links[:max_files]:
-
         manifest = load_manifest()
-
         result = download_pdf(
-
             brand_code=brand_code,
-
             model_name=model_name,
-
             pdf_url=item["url"],
-
             title=item["title"],
-
             manifest=manifest
-
         )
 
         results.append({
-
             "brand_code": brand_code,
-
             "model_name": model_name,
-
             "url": item["url"],
-
             "status": result["status"],
-
             "reason": result.get("reason"),
-
             "sha256": result.get("sha256"),
-
             "record": result.get("record")
-
         })
 
-        time.sleep(
-            REQUEST_INTERVAL
-        )
+        time.sleep(REQUEST_INTERVAL)
 
     return results
 
@@ -1624,27 +1791,31 @@ def main():
     )
 
     print(
-        "3. 必须匹配具体型号关键词"
+        "3. 优先使用 MODEL_SOURCES 登记的型号 PDF 直链"
     )
 
     print(
-        "4. 保留原始 PDF 文件"
+        "4. 型号直链必须通过官方域名白名单与 robots.txt 检查"
     )
 
     print(
-        "5. 使用 SHA256 检查重复文件"
+        "5. 保留原始 PDF 文件"
     )
 
     print(
-        "6. 不覆盖已有资料"
+        "6. 使用 SHA256 检查重复文件"
     )
 
     print(
-        "7. 下载资料必须人工核验"
+        "7. 不覆盖已有资料"
     )
 
     print(
-        "8. 不自动批准参数入库"
+        "8. 下载资料必须人工核验"
+    )
+
+    print(
+        "9. 不自动批准参数入库"
     )
 
     print("-" * 60)

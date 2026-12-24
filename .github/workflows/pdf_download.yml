@@ -1,0 +1,41 @@
+
+name: Download INVT GD200A Manual
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download official GD200A manual
+        run: |
+          python main.py collect --brand INVT --model GD200A --max-files 1
+
+      - name: Upload downloaded manual and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: INVT-GD200A-Manual
+          path: |
+            manuals/
+            reports/download_report.json
+          if-no-files-found: warn
+          retention-days: 30

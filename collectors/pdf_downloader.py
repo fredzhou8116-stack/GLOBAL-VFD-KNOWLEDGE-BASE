@@ -1013,7 +1013,8 @@ def download_pdf(
     title,
     manifest,
     model_source=None,
-    filename_hint=None
+    filename_hint=None,
+    source_page_url=None
 ):
 
     brand_code = str(
@@ -1069,9 +1070,18 @@ def download_pdf(
 
             }
 
+    # 登记来源必须使用同一官方域名体系下的来源页面进行校验。
+    # 例如 INVT 中文手册来自 files.invt.com.cn，不能错误地拿
+    # 旧下载中心 www.invt.com 作 page_url，否则会被 allowlist 拒绝。
+    validation_page_url = (
+        source_page_url
+        or (model_source or {}).get("download_center_url")
+        or source["download_url"]
+    )
+
     if not validate_download_url(
         pdf_url,
-        source["download_url"],
+        validation_page_url,
         brand_code
     ):
 
@@ -1159,7 +1169,7 @@ def download_pdf(
 
                 if not validate_download_url(
                     final_url,
-                    source["download_url"],
+                    validation_page_url,
                     brand_code
                 ):
 
@@ -1653,7 +1663,8 @@ def collect_brand(
             title=selected_source.get("document_title") or selected_id,
             manifest=manifest,
             model_source=source_metadata,
-            filename_hint=build_registered_filename(selected_source)
+            filename_hint=build_registered_filename(selected_source),
+            source_page_url=selected_source.get("download_center_url")
         )
 
         return [{

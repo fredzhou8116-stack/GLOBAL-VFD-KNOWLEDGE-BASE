@@ -508,14 +508,14 @@ class TestModelRestrictedDownload(TestMainBase):
 
         modules = self.make_modules()
 
-        modules["downloader"].discover_pdf_links.return_value = [
+        modules["downloader"].collect_brand.return_value = [
             {
-                "title": "GD200A Manual",
-                "url": "https://example.com/GD200A.pdf"
-            },
-            {
-                "title": "Other Model Manual",
-                "url": "https://example.com/Other.pdf"
+                "brand_code": "INVT",
+                "model_name": "GD200A",
+                "source_id": "INVT_GD200A",
+                "url": "https://example.com/GD200A.pdf",
+                "status": "success",
+                "reason": None
             }
         ]
 
@@ -529,32 +529,28 @@ class TestModelRestrictedDownload(TestMainBase):
 
         self.assertEqual(result, 0)
 
-        modules["downloader"].download_pdf.assert_called_once()
-
-        call_args = (
-            modules["downloader"]
-            .download_pdf.call_args.kwargs
+        modules["downloader"].collect_brand.assert_called_once_with(
+            brand_code="INVT",
+            model_name="GD200A",
+            max_files=20,
+            document_language="Chinese",
+            document_version="V3.0",
+            source_id="INVT_GD200A"
         )
 
-        self.assertEqual(
-            call_args["model_name"],
-            "GD200A"
-        )
-
-        self.assertIn(
-            "GD200A",
-            call_args["pdf_url"]
-        )
+        modules["downloader"].save_report.assert_called_once()
 
     @patch.object(main, "load_project_modules")
     def test_collect_no_matching_model(self, mock_loader):
 
         modules = self.make_modules()
 
-        modules["downloader"].discover_pdf_links.return_value = [
+        modules["downloader"].collect_brand.return_value = [
             {
-                "title": "Other Model",
-                "url": "https://example.com/Other.pdf"
+                "brand_code": "INVT",
+                "model_name": "GD200A",
+                "status": "skipped_model_mismatch",
+                "reason": "没有找到匹配的型号资料"
             }
         ]
 
@@ -565,9 +561,12 @@ class TestModelRestrictedDownload(TestMainBase):
             model="GD200A"
         )
 
-        self.assertEqual(result, 0)
+        # 没有成功下载时，主程序应返回失败状态
+        self.assertEqual(result, 1)
 
-        modules["downloader"].download_pdf.assert_not_called()
+        modules["downloader"].collect_brand.assert_called_once()
+
+        modules["downloader"].save_report.assert_called_once()
 
     @patch.object(main, "load_project_modules")
     def test_collect_requires_model(self, mock_loader):
@@ -582,33 +581,53 @@ class TestModelRestrictedDownload(TestMainBase):
                 model=""
             )
 
-        modules["downloader"].download_pdf.assert_not_called()
+        modules["downloader"].collect_brand.assert_not_called()
+
+        modules["downloader"].save_report.assert_not_called()
 
     @patch.object(main, "load_project_modules")
     def test_collect_max_files_limit(self, mock_loader):
 
         modules = self.make_modules()
 
-        modules["downloader"].discover_pdf_links.return_value = [
+        modules["downloader"].collect_brand.return_value = [
             {
-                "title": f"GD200A Manual {i}",
-                "url": f"https://example.com/GD200A_{i}.pdf"
+                "brand_code": "INVT",
+                "model_name": "GD200A",
+                "status": "success",
+                "source_id": "INVT_GD200A"
+            },
+            {
+                "brand_code": "INVT",
+                "model_name": "GD200A",
+                "status": "duplicate",
+                "source_id": "INVT_GD200A"
             }
-            for i in range(5)
         ]
 
         mock_loader.return_value = modules
 
-        main.run_collect(
+        result = main.run_collect(
             brand="INVT",
             model="GD200A",
             max_files=2
         )
 
+        self.assertEqual(result, 0)
+
+        call_args = (
+            modules["downloader"]
+            .collect_brand.call_args.kwargs
+        )
+
         self.assertEqual(
-            modules["downloader"].download_pdf.call_count,
+            call_args["max_files"],
             2
         )
+
+        modules["downloader"].collect_brand.assert_called_once()
+
+        modules["downloader"].save_report.assert_called_once()
 
 
 # ============================================================

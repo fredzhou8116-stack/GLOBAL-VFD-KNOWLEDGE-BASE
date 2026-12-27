@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-CODE_RE = re.compile(r"^(?:P\\d{1,3}[.-]\\d{1,3}|F\\d{1,3}[.-]\\d{1,3}|H\\d{1,3}[.-]\\d{1,3}|PR?\\.?\\d{1,3}[.-]\\d{1,3}|[AC]\\d{3,4})$", re.I)
+CODE_RE = re.compile(r"^(?:P\d{1,3}[.-]\d{1,3}|F\d{1,3}[.-]\d{1,3}|H\d{1,3}[.-]\d{1,3}|PR?\.?\d{1,3}[.-]\d{1,3}|[AC]\d{3,4})$", re.I)
 
 
 def _records(data):

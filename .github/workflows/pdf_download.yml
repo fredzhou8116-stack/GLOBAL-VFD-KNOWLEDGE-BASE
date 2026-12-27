@@ -1,5 +1,4 @@
-
-name: Download INVT GD200A Manual
+name: Download and Process INVT GD200A Manual
 
 on:
   workflow_dispatch:
@@ -8,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  download:
+  download-and-process:
     runs-on: ubuntu-latest
 
     steps:
@@ -19,6 +18,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Install dependencies
         run: |
@@ -29,13 +29,34 @@ jobs:
         run: |
           python main.py collect --brand INVT --model GD200A --max-files 1
 
-      - name: Upload downloaded manual and reports
+      - name: Locate downloaded PDF
+        id: manual
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t PDF_FILES < <(find manuals/INVT/GD200A -maxdepth 1 -type f -iname '*.pdf' -print | sort)
+          if [ "${#PDF_FILES[@]}" -eq 0 ]; then
+            echo "::error::No downloaded GD200A PDF was found."
+            exit 1
+          fi
+          echo "pdf_path=${PDF_FILES[0]}" >> "$GITHUB_OUTPUT"
+          echo "Selected manual: ${PDF_FILES[0]}"
+
+      - name: Parse manual and extract parameter candidates
+        run: |
+          python main.py pipeline "${{ steps.manual.outputs.pdf_path }}" --brand INVT --series GD200A --model GD200A
+
+      - name: Upload manual, parsed data and review candidates
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: INVT-GD200A-Manual
+          name: INVT-GD200A-Parameter-Pipeline
           path: |
-            manuals/
+            manuals/INVT/GD200A/
             reports/download_report.json
+            reports/parsed_documents/
+            reports/extracted_parameters/
+            reports/quality_checks/
+            reports/parameter_candidates.json
           if-no-files-found: warn
           retention-days: 30

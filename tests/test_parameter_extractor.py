@@ -206,6 +206,53 @@ class TestParameterExtractor(unittest.TestCase):
         self.assertLessEqual(results[0]["extraction"]["confidence"], 0.65)
         self.assertTrue(results[0]["extraction"]["needs_manual_review"])
 
+    def test_table_extractor_ignores_codes_mentioned_in_description(self):
+        tables = [{
+            "page_number": 23,
+            "tables": [{
+                "table_number": 1,
+                "rows": [
+                    ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                    ["P00.01", "运行指令通道", "设定范围：0～2。详见 P00.02 的说明。", "0", "○"],
+                    ["", "", "P00.02 只是正文引用，不应成为一条参数记录。", "", ""]
+                ]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="GD200A", model="GD200A"
+        )
+        self.assertEqual([item["parameter_code"] for item in results], ["P00.01"])
+        self.assertEqual(results[0]["parameter_name"], "运行指令通道")
+        self.assertIn("P00.02", results[0]["description"])
+
+    def test_table_extractor_merges_split_name_and_continuation_rows(self):
+        tables = [{
+            "page_number": 24,
+            "tables": [{
+                "table_number": 1,
+                "rows": [
+                    ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                    ["", "A频率指令选", "", "", ""],
+                    ["P00.06", "", "设定范围：0～2。选择频率指令来源。", "0", "○"],
+                    ["", "择", "0：键盘数字设定。", "", ""],
+                    ["P00.07", "辅助参数", "设定范围：0～10。", "1", "○"]
+                ]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="GD200A", model="GD200A"
+        )
+        self.assertEqual(len(results), 2)
+        first = results[0]
+        self.assertEqual(first["parameter_code"], "P00.06")
+        self.assertEqual(first["parameter_name"], "A频率指令选择")
+        self.assertIn("选择频率指令来源", first["description"])
+        self.assertEqual(first["default_value"], "0")
+        self.assertTrue(first["extraction"]["needs_manual_review"])
+        self.assertFalse(first["extraction"]["approved"])
+
     def test_deduplicate_candidates(self):
         candidate = {
             "brand": "INVT",

@@ -505,6 +505,29 @@ def extract_parameter_candidates(
 # 9. 表格参数提取
 # =============================================
 
+def _detect_table_columns(rows):
+    """根据表头文字识别参数表列，避免固定列偏移造成错列。"""
+    aliases = {
+        "code": ("功能码", "参数编号", "参数代码", "功能代码", "parameter code", "code"),
+        "name": ("功能名称", "参数名称", "功能名", "名称", "parameter name", "name"),
+        "range": ("设定范围", "参数范围", "取值范围", "范围", "setting range", "range"),
+        "default": ("出厂值", "出厂设定", "默认值", "缺省值", "factory default", "default"),
+        "unit": ("单位", "unit"),
+        "description": ("功能说明", "参数说明", "说明", "description", "function")
+    }
+    for row_index, row in enumerate(rows[:5]):
+        normalized = [clean_text(cell).casefold() for cell in row]
+        mapping = {}
+        for field, words in aliases.items():
+            for index, cell in enumerate(normalized):
+                if any(word.casefold() in cell for word in words):
+                    mapping[field] = index
+                    break
+        if "code" in mapping and ("name" in mapping or "range" in mapping):
+            return row_index, mapping
+    return None, {}
+
+
 def extract_table_candidates(
     tables,
     document_hash,
@@ -512,137 +535,89 @@ def extract_table_candidates(
     series=None,
     model=None
 ):
-    """从 PDF 表格中提取参数候选记录。"""
-
+    """按表头映射提取参数；无法识别表头时仅保留原始行并降低置信度。"""
     results = []
 
     for page_item in tables:
-
-        page_number = page_item.get(
-            "page_number"
-        )
-
-        for table in page_item.get(
-            "tables",
-            []
-        ):
-
-            rows = table.get(
-                "rows",
-                []
-            )
+        page_number = page_item.get("page_number")
+        for table in page_item.get("tables", []):
+            rows = table.get("rows", [])
+            header_index, columns = _detect_table_columns(rows)
 
             for row_index, row in enumerate(rows):
-
-                cells = [
-                    clean_text(cell)
-                    for cell in row
-                ]
-
+                cells = [clean_text(cell) for cell in row]
                 row_text = " | ".join(cells)
+                matches = find_parameter_codes(row_text)
 
-                matches = find_parameter_codes(
-                    row_text
-                )
+                if not matches:
+                    continue
+
+                # 有可识别表头时，跳过表头并按语义列映射。
+                if header_index is not None and row_index <= header_index:
+                    continue
 
                 for match in matches:
-
                     code = match["code"]
-
-                    code_index = None
-
-                    for cell_index, cell in enumerate(cells):
-
-                        if any(
-                            item["code"] == code
-                            for item in find_parameter_codes(cell)
-                        ):
-                            code_index = cell_index
-                            break
-
+                    code_index = next(
+                        (i for i, cell in enumerate(cells)
+                         if any(x["code"] == code for x in find_parameter_codes(cell))),
+                        None
+                    )
                     if code_index is None:
                         continue
 
-                    name = (
-                        cells[code_index + 1]
-                        if code_index + 1 < len(cells)
-                        else None
-                    )
+                    def cell_value(field, fallback_offset=None):
+                        index = columns.get(field) if header_index is not None else None
+                        if index is None and fallback_offset is not None:
+                            index = code_index + fallback_offset
+                        if index is None or index >= len(cells):
+                            return None
+                        value = clean_text(cells[index])
+                        return value or None
 
-                    parameter_range = (
-                        cells[code_index + 2]
-                        if code_index + 2 < len(cells)
-                        else None
-                    )
+                    name = cell_value("name", 1)
+                    parameter_range = cell_value("range", 2)
+                    default_value = cell_value("default", 3)
+                    unit = cell_value("unit")
+                    description = cell_value("description") or name
 
-                    default_value = (
-                        cells[code_index + 3]
-                        if code_index + 3 < len(cells)
-                        else None
-                    )
-
-                    name = clean_text(name) or None
-                    parameter_range = (
-                        clean_text(parameter_range) or None
-                    )
-                    default_value = (
-                        clean_text(default_value) or None
-                    )
-
+                    # 如果表头存在但某字段列缺失，不用固定偏移猜测。
                     confidence = calculate_confidence(
-                        code,
-                        name,
-                        parameter_range,
-                        default_value
+                        code, name, parameter_range, default_value
                     )
+                    if header_index is None:
+                        confidence = min(confidence, 0.65)
 
                     parameter_id = generate_parameter_id(
-                        brand,
-                        series,
-                        model,
-                        code,
-                        document_hash
+                        brand, series, model, code, document_hash
                     )
 
                     results.append({
-
                         "parameter_id": parameter_id,
-
                         "parameter_code": code,
-
                         "parameter_name": name,
-
                         "parameter_range": parameter_range,
-
                         "default_value": default_value,
-
-                        "unit": None,
-
-                        "description": name,
-
+                        "unit": unit,
+                        "description": description,
                         "brand": brand,
-
                         "series": series,
-
                         "model": model,
-
                         "source": {
                             "document_sha256": document_hash,
                             "page_number": page_number,
-                            "table_number": table.get(
-                                "table_number"
-                            ),
+                            "table_number": table.get("table_number"),
                             "row_number": row_index + 1,
-                            "raw_row": cells
+                            "raw_row": cells,
+                            "header_row_number": header_index + 1 if header_index is not None else None,
+                            "column_mapping": columns
                         },
-
                         "extraction": {
-                            "method": "table_rule_based",
+                            "method": "table_header_mapped" if header_index is not None else "table_fallback_unmapped",
                             "confidence": confidence,
                             "needs_manual_review": True,
                             "approved": False
                         }
-
                     })
 
     return results

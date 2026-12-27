@@ -8,6 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 # Make the repository root importable when this file is executed as a script.
+# This also supports namespace-package imports in GitHub Actions.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))

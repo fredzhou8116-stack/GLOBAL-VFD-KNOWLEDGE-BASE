@@ -771,33 +771,23 @@ def extract_from_parsed_document(
     if not isinstance(tables, list):
         raise ValueError("tables 必须是列表")
 
-    candidates = []
+    # 正文中出现的参数代码仅作为“引用线索”，不能直接当作参数表记录。
+    parameter_mentions = []
 
     for page in pages:
-
-        page_number = page.get(
-            "page_number"
-        )
-
-        page_text = page.get(
-            "text",
-            ""
-        )
-
+        page_number = page.get("page_number")
+        page_text = page.get("text", "")
         if not isinstance(page_text, str):
             continue
-
-        page_candidates = extract_parameter_candidates(
-            text=page_text,
-            page_number=page_number,
-            document_hash=document_hash,
-            brand=brand,
-            series=series,
-            model=model
-        )
-
-        candidates.extend(
-            page_candidates
+        parameter_mentions.extend(
+            extract_parameter_candidates(
+                text=page_text,
+                page_number=page_number,
+                document_hash=document_hash,
+                brand=brand,
+                series=series,
+                model=model
+            )
         )
 
     table_candidates = extract_table_candidates(
@@ -808,13 +798,20 @@ def extract_from_parsed_document(
         model=model
     )
 
-    candidates.extend(
-        table_candidates
-    )
+    # 只有成功识别参数表表头及列映射的记录进入候选审核清单。
+    # 无法识别表头的表格记录单独隔离，防止正文/错列内容混入。
+    candidates = [
+        item for item in table_candidates
+        if item.get("extraction", {}).get("method") == "table_header_mapped"
+    ]
+    quarantined_table_candidates = [
+        item for item in table_candidates
+        if item.get("extraction", {}).get("method") != "table_header_mapped"
+    ]
 
-    candidates = deduplicate_candidates(
-        candidates
-    )
+    candidates = deduplicate_candidates(candidates)
+    quarantined_table_candidates = deduplicate_candidates(quarantined_table_candidates)
+    parameter_mentions = deduplicate_candidates(parameter_mentions)
 
     result = {
 
@@ -839,16 +836,22 @@ def extract_from_parsed_document(
 
         "statistics": {
             "candidate_count": len(candidates),
-            "text_page_count": len(pages),
-            "table_page_count": len(tables)
+            "parameter_mention_count": len(parameter_mentions),
+            "quarantined_table_candidate_count": len(quarantined_table_candidates),
+            "table_page_count": len(tables),
+            "text_page_count": len(pages)
         },
 
         "parameters": candidates,
+        "parameter_mentions": parameter_mentions,
+        "quarantined_table_candidates": quarantined_table_candidates,
 
         "quality_control": {
             "automatic_approval": False,
             "manual_verification_required": True,
-            "database_import_allowed": False
+            "database_import_allowed": False,
+            "candidate_source_policy": "table_header_mapped_only",
+            "body_parameter_codes_are_references_only": True
         },
 
         "extracted_at": datetime.now(

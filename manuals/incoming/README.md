@@ -19,3 +19,6 @@ Safety:
 - No candidate is automatically approved.
 - No production parameter database is written.
 - Official source/version verification and human review remain required.
+
+
+Pipeline verification: updates to this folder can trigger the review-only processing workflow.

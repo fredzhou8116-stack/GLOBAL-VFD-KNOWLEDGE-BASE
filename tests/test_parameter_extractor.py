@@ -166,6 +166,46 @@ class TestParameterExtractor(unittest.TestCase):
         self.assertEqual(item["default_value"], "0")
         self.assertEqual(item["source"]["page_number"], 20)
 
+    def test_table_extractor_uses_header_mapping_when_columns_reordered(self):
+        tables = [{
+            "page_number": 21,
+            "tables": [{
+                "table_number": 1,
+                "rows": [
+                    ["参数名称", "出厂值", "功能码", "单位", "设定范围"],
+                    ["运行指令通道", "0", "P00.01", "", "0～2"]
+                ]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="Goodrive", model="GD200A"
+        )
+        self.assertEqual(len(results), 1)
+        item = results[0]
+        self.assertEqual(item["parameter_name"], "运行指令通道")
+        self.assertEqual(item["parameter_range"], "0～2")
+        self.assertEqual(item["default_value"], "0")
+        self.assertEqual(item["extraction"]["method"], "table_header_mapped")
+        self.assertEqual(item["source"]["column_mapping"]["code"], 2)
+
+    def test_unmapped_table_is_flagged_for_lower_confidence_review(self):
+        tables = [{
+            "page_number": 22,
+            "tables": [{
+                "table_number": 1,
+                "rows": [["P00.01", "运行指令通道", "0～2", "0"]]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="Goodrive", model="GD200A"
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["extraction"]["method"], "table_fallback_unmapped")
+        self.assertLessEqual(results[0]["extraction"]["confidence"], 0.65)
+        self.assertTrue(results[0]["extraction"]["needs_manual_review"])
+
     def test_deduplicate_candidates(self):
         candidate = {
             "brand": "INVT",

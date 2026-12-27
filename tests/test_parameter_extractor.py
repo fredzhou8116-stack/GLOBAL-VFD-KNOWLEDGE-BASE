@@ -308,6 +308,43 @@ class TestParameterExtractor(unittest.TestCase):
         self.assertFalse(by_code["P02.02"]["extraction"]["approved"])
         self.assertTrue(by_code["P02.02"]["extraction"]["needs_manual_review"])
 
+    def test_gd200a_code_specific_ranges_are_mapped_across_pages(self):
+        # GD200A groups several parameter ranges in explanatory rows,
+        # sometimes on the following PDF page. Never assign another code's range.
+        tables = [
+            {
+                "page_number": 57,
+                "tables": [{
+                    "table_number": 2,
+                    "rows": [
+                        ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                        ["", "异步电机1额定", "设置被控异步电机的参数。", "", ""],
+                        ["P02.05", "", "", "机型确定", "◎"],
+                        ["", "电流", "P02.02设定范围：0.01Hz~P00.03（最大输出频率）", "", ""],
+                        ["", "", "P02.05设定范围：0.8~6000.0A", "", ""],
+                        ["P02.06", "", "", "机型确定", "○"]
+                    ]
+                }]
+            },
+            {
+                "page_number": 58,
+                "tables": [{
+                    "table_number": 1,
+                    "rows": [
+                        ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                        ["", "", "P02.06设定范围：0.001~65.535Ω", "", ""]
+                    ]
+                }]
+            }
+        ]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="GD200A", model="GD200A"
+        )
+        by_code = {item["parameter_code"]: item for item in results}
+        self.assertEqual(by_code["P02.05"]["parameter_range"], "设定范围：0.8~6000.0A")
+        self.assertEqual(by_code["P02.06"]["parameter_range"], "设定范围：0.001~65.535Ω")
+
     def test_deduplicate_candidates(self):
         candidate = {
             "brand": "INVT",

@@ -506,16 +506,16 @@ def extract_parameter_candidates(
 # =============================================
 
 def _detect_table_columns(rows):
-    """根据表头文字识别参数表列，避免固定列偏移造成错列。"""
+    """根据表头语义识别列位置。"""
     aliases = {
         "code": ("功能码", "参数编号", "参数代码", "功能代码", "parameter code", "code"),
         "name": ("功能名称", "参数名称", "功能名", "名称", "parameter name", "name"),
-        "range": ("设定范围", "参数范围", "取值范围", "范围", "setting range", "range"),
-        "default": ("出厂值", "出厂设定", "默认值", "缺省值", "factory default", "default"),
+        "range": ("设定范围", "参数范围", "取值范围", "setting range", "range"),
+        "default": ("缺省值", "出厂值", "出厂设定", "默认值", "缺省值", "factory default", "default"),
         "unit": ("单位", "unit"),
-        "description": ("功能说明", "参数说明", "说明", "description", "function")
+        "description": ("功能说明", "参数说明", "参数详细说明", "详细说明", "说明", "description", "function")
     }
-    for row_index, row in enumerate(rows[:5]):
+    for row_index, row in enumerate(rows[:6]):
         normalized = [clean_text(cell).casefold() for cell in row]
         mapping = {}
         for field, words in aliases.items():
@@ -523,7 +523,7 @@ def _detect_table_columns(rows):
                 if any(word.casefold() in cell for word in words):
                     mapping[field] = index
                     break
-        if "code" in mapping and ("name" in mapping or "range" in mapping):
+        if "code" in mapping and "name" in mapping:
             return row_index, mapping
     return None, {}
 
@@ -535,7 +535,7 @@ def extract_table_candidates(
     series=None,
     model=None
 ):
-    """按表头映射提取参数；无法识别表头时仅保留原始行并降低置信度。"""
+    """只接受功能码列中的代码；合并相邻续行，避免把说明文字中的引用误提为参数。"""
     results = []
 
     for page_item in tables:
@@ -543,85 +543,118 @@ def extract_table_candidates(
         for table in page_item.get("tables", []):
             rows = table.get("rows", [])
             header_index, columns = _detect_table_columns(rows)
+            code_col = columns.get("code", 0)
+            name_col = columns.get("name", 1)
+            detail_col = columns.get("description", 2)
+            range_col = columns.get("range")
+            default_col = columns.get("default", 3)
+            unit_col = columns.get("unit")
 
+            # 仅在功能码列/首列寻找代码，正文中提及的 Pxx.xx 不构成新记录。
+            parameter_rows = []
             for row_index, row in enumerate(rows):
-                cells = [clean_text(cell) for cell in row]
-                row_text = " | ".join(cells)
-                matches = find_parameter_codes(row_text)
-
-                if not matches:
-                    continue
-
-                # 有可识别表头时，跳过表头并按语义列映射。
                 if header_index is not None and row_index <= header_index:
                     continue
+                cells = [clean_text(cell) for cell in row]
+                if code_col >= len(cells):
+                    continue
+                codes = find_parameter_codes(cells[code_col])
+                if not codes:
+                    continue
+                for match in codes:
+                    parameter_rows.append((row_index, match["code"], cells))
 
-                for match in matches:
-                    code = match["code"]
-                    code_index = next(
-                        (i for i, cell in enumerate(cells)
-                         if any(x["code"] == code for x in find_parameter_codes(cell))),
-                        None
-                    )
-                    if code_index is None:
-                        continue
+            for position, (row_index, code, cells) in enumerate(parameter_rows):
+                next_parameter_row = (
+                    parameter_rows[position + 1][0]
+                    if position + 1 < len(parameter_rows)
+                    else len(rows)
+                )
 
-                    def cell_value(field, fallback_offset=None):
-                        index = columns.get(field) if header_index is not None else None
-                        if index is None and fallback_offset is not None:
-                            index = code_index + fallback_offset
-                        if index is None or index >= len(cells):
-                            return None
-                        value = clean_text(cells[index])
-                        return value or None
+                def get_cell(row_values, column):
+                    if column is None or column >= len(row_values):
+                        return ""
+                    return clean_text(row_values[column])
 
-                    name = cell_value("name", 1)
-                    parameter_range = cell_value("range", 2)
-                    default_value = cell_value("default", 3)
-                    unit = cell_value("unit")
-                    description = cell_value("description") or name
+                # 名称可能被拆在代码行之前的相邻续行中。
+                name_parts = []
+                if name_col < len(cells):
+                    own_name = get_cell(cells, name_col)
+                    if own_name:
+                        name_parts.append(own_name)
+                if not name_parts:
+                    for prior_index in range(row_index - 1, max((header_index or -1) + 1, row_index - 4), -1):
+                        prior = [clean_text(x) for x in rows[prior_index]]
+                        prior_code = get_cell(prior, code_col) if code_col < len(prior) else ""
+                        if find_parameter_codes(prior_code):
+                            break
+                        fragment = get_cell(prior, name_col)
+                        if fragment:
+                            name_parts.insert(0, fragment)
+                name = "".join(name_parts).strip() or None
 
-                    # 如果表头存在但某字段列缺失，不用固定偏移猜测。
-                    confidence = calculate_confidence(
-                        code, name, parameter_range, default_value
-                    )
-                    if header_index is None:
-                        confidence = min(confidence, 0.65)
+                # 说明通常跨多行；保留合并上下文，并从中提取明确标注的范围。
+                detail_parts = []
+                for detail_index in range(row_index, min(next_parameter_row, row_index + 12)):
+                    detail_row = [clean_text(x) for x in rows[detail_index]]
+                    detail = get_cell(detail_row, detail_col)
+                    if detail:
+                        detail_parts.append(detail)
+                detail_text = clean_text("\n".join(detail_parts)) or None
 
-                    parameter_id = generate_parameter_id(
-                        brand, series, model, code, document_hash
-                    )
+                explicit_range = None
+                if range_col is not None:
+                    explicit_range = get_cell(cells, range_col) or None
+                parameter_range = explicit_range or (extract_range(detail_text) if detail_text else None)
 
-                    results.append({
-                        "parameter_id": parameter_id,
-                        "parameter_code": code,
-                        "parameter_name": name,
-                        "parameter_range": parameter_range,
-                        "default_value": default_value,
-                        "unit": unit,
-                        "description": description,
-                        "brand": brand,
-                        "series": series,
-                        "model": model,
-                        "source": {
-                            "document_sha256": document_hash,
-                            "page_number": page_number,
-                            "table_number": table.get("table_number"),
-                            "row_number": row_index + 1,
-                            "raw_row": cells,
-                            "header_row_number": header_index + 1 if header_index is not None else None,
-                            "column_mapping": columns
-                        },
-                        "extraction": {
-                            "method": "table_header_mapped" if header_index is not None else "table_fallback_unmapped",
-                            "confidence": confidence,
-                            "needs_manual_review": True,
-                            "approved": False
-                        }
-                    })
+                default_value = get_cell(cells, default_col) or None
+                unit = get_cell(cells, unit_col) or None
+                description = detail_text or name
+
+                confidence = calculate_confidence(
+                    code, name, parameter_range, default_value
+                )
+                if header_index is None:
+                    confidence = min(confidence, 0.65)
+
+                parameter_id = generate_parameter_id(
+                    brand, series, model, code, document_hash
+                )
+                context_rows = [
+                    [clean_text(x) for x in rows[i]]
+                    for i in range(row_index, min(next_parameter_row, row_index + 12))
+                ]
+
+                results.append({
+                    "parameter_id": parameter_id,
+                    "parameter_code": code,
+                    "parameter_name": name,
+                    "parameter_range": parameter_range,
+                    "default_value": default_value,
+                    "unit": unit,
+                    "description": description,
+                    "brand": brand,
+                    "series": series,
+                    "model": model,
+                    "source": {
+                        "document_sha256": document_hash,
+                        "page_number": page_number,
+                        "table_number": table.get("table_number"),
+                        "row_number": row_index + 1,
+                        "raw_row": cells,
+                        "context_rows": context_rows,
+                        "header_row_number": header_index + 1 if header_index is not None else None,
+                        "column_mapping": columns
+                    },
+                    "extraction": {
+                        "method": "table_header_mapped" if header_index is not None else "table_fallback_unmapped",
+                        "confidence": confidence,
+                        "needs_manual_review": True,
+                        "approved": False
+                    }
+                })
 
     return results
-
 
 # =============================================
 # 10. 重复候选处理

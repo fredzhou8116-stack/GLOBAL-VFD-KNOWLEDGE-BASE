@@ -317,13 +317,18 @@ class TestParameterExtractor(unittest.TestCase):
             },
             "pages": [{
                 "page_number": 1,
-                "text": (
-                    "P00.01 运行指令通道\n"
-                    "设定范围：0～2\n"
-                    "出厂值：0"
-                )
+                "text": "注意：修改参数 P00.01 前请确认设备处于停机状态。"
             }],
-            "tables": []
+            "tables": [{
+                "page_number": 1,
+                "tables": [{
+                    "table_number": 1,
+                    "rows": [
+                        ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                        ["P00.01", "运行指令通道", "设定范围：0～2", "0", "○"]
+                    ]
+                }]
+            }]
         }
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -354,8 +359,20 @@ class TestParameterExtractor(unittest.TestCase):
                 result["statistics"]["candidate_count"],
                 1
             )
+            self.assertEqual(
+                result["statistics"]["parameter_mention_count"],
+                1
+            )
             self.assertFalse(
                 result["quality_control"]["automatic_approval"]
+            )
+            self.assertEqual(
+                result["parameters"][0]["extraction"]["method"],
+                "table_header_mapped"
+            )
+            self.assertEqual(
+                result["parameter_mentions"][0]["parameter_code"],
+                "P00.01"
             )
 
             with open(

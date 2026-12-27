@@ -276,6 +276,38 @@ class TestParameterExtractor(unittest.TestCase):
         self.assertNotIn("下一参数名称", results[0]["description"])
         self.assertNotIn("这段内容属于下一参数", results[0]["description"])
 
+    def test_gd200a_split_names_do_not_inherit_previous_parameter_suffix(self):
+        # Reproduces the real GD200A page 57 table layout:
+        # name prefix, code row, name suffix, then the next name prefix.
+        tables = [{
+            "page_number": 57,
+            "tables": [{
+                "table_number": 2,
+                "rows": [
+                    ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                    ["", "异步电机1额定", "设置被控异步电机的参数。", "", ""],
+                    ["P02.01", "", "", "机型确定", "◎"],
+                    ["", "功率", "为了保证控制性能，请务必按照异步电机的铭牌参数", "", ""],
+                    ["", "异步电机1额定", "正确设置P02.01~P02.05的值。", "", ""],
+                    ["P02.02", "", "", "50.00Hz", "◎"],
+                    ["", "频率", "提供参数自学习功能。", "", ""],
+                    ["", "异步电机1额定", "来源于电机铭牌参数的正确设置。", "", ""],
+                    ["P02.03", "", "", "机型确定", "◎"],
+                    ["", "转速", "下一参数说明。", "", ""]
+                ]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="GD200A", model="GD200A"
+        )
+        by_code = {item["parameter_code"]: item for item in results}
+        self.assertEqual(by_code["P02.01"]["parameter_name"], "异步电机1额定功率")
+        self.assertEqual(by_code["P02.02"]["parameter_name"], "异步电机1额定频率")
+        self.assertEqual(by_code["P02.03"]["parameter_name"], "异步电机1额定转速")
+        self.assertFalse(by_code["P02.02"]["extraction"]["approved"])
+        self.assertTrue(by_code["P02.02"]["extraction"]["needs_manual_review"])
+
     def test_deduplicate_candidates(self):
         candidate = {
             "brand": "INVT",

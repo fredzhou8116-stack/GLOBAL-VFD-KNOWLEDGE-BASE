@@ -6,6 +6,8 @@ on:
     paths:
       - "manuals/incoming/**/*.pdf"
       - "manuals/incoming/*.pdf"
+      - "scripts/run_manual_pipeline.py"
+      - ".github/workflows/automatic_manual_pipeline.yml"
   workflow_dispatch:
 
 permissions:

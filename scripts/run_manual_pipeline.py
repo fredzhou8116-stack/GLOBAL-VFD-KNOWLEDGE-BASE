@@ -50,7 +50,10 @@ def main():
     )
 
     records = extracted.get("parameters", [])
-    # Keep the complete candidate set. Add group tags for navigation only.
+    mentions = extracted.get("parameter_mentions", [])
+    quarantined = extracted.get("quarantined_table_candidates", [])
+    # Keep source references and uncertain table rows visible, but never mix them
+    # into the parameter candidate list that reviewers may approve.
     for item in records:
         code = str(item.get("parameter_code") or "").upper()
         match = re.match(r"^P(\d{2})[.-]", code)
@@ -74,11 +77,15 @@ def main():
         "device": {"brand": args.brand, "series": args.series, "model": args.model},
         "statistics": {"candidate_count": len(records), "parameter_groups": groups},
         "records": records,
+        "parameter_mentions": mentions,
+        "quarantined_table_candidates": quarantined,
         "quality_control": {
             "automatic_approval": False,
             "database_write": False,
             "manual_review_required": True,
-            "approved_for_database": False
+            "approved_for_database": False,
+            "candidate_source_policy": "table_header_mapped_only",
+            "body_parameter_codes_are_references_only": True
         }
     }
     candidate_path = candidate_dir / (pdf.stem + "_review_candidates.json")
@@ -99,6 +106,8 @@ def main():
         "pdf_pages": parsed["statistics"]["page_count"],
         "table_page_count": parsed["statistics"]["table_page_count"],
         "candidate_count": len(records),
+        "parameter_mention_count": len(mentions),
+        "quarantined_table_candidate_count": len(quarantined),
         "parameter_groups": groups,
         "audit_statistics": audit["statistics"],
         "database_write": False,

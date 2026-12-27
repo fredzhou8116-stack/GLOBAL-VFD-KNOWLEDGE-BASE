@@ -591,6 +591,15 @@ def extract_table_candidates(
                         fragment = get_cell(prior, name_col)
                         if fragment:
                             name_parts.insert(0, fragment)
+                # 部分手册会把名称最后一两个字放在代码行之后的续行。
+                if name_parts:
+                    for following_index in range(row_index + 1, min(next_parameter_row, row_index + 3)):
+                        following = [clean_text(x) for x in rows[following_index]]
+                        fragment = get_cell(following, name_col)
+                        if fragment:
+                            if len(fragment) <= 4:
+                                name_parts.append(fragment)
+                            break
                 name = "".join(name_parts).strip() or None
 
                 # 说明通常跨多行；保留合并上下文，并从中提取明确标注的范围。

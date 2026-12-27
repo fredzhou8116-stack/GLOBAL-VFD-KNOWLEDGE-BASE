@@ -253,6 +253,29 @@ class TestParameterExtractor(unittest.TestCase):
         self.assertTrue(first["extraction"]["needs_manual_review"])
         self.assertFalse(first["extraction"]["approved"])
 
+
+    def test_table_extractor_stops_before_next_split_parameter_name(self):
+        tables = [{
+            "page_number": 25,
+            "tables": [{
+                "table_number": 1,
+                "rows": [
+                    ["功能码", "名称", "参数详细说明", "缺省值", "更改"],
+                    ["P00.00", "速度控制模式", "当前参数的功能说明。", "2", "○"],
+                    ["", "下一参数名称", "这段内容属于下一参数，不应进入P00.00。", "", ""],
+                    ["P00.01", "运行指令通道", "运行指令说明。", "0", "○"]
+                ]
+            }]
+        }]
+        results = extract_table_candidates(
+            tables, self.document_hash,
+            brand="INVT", series="GD200A", model="GD200A"
+        )
+        self.assertEqual(len(results), 2)
+        self.assertIn("当前参数的功能说明", results[0]["description"])
+        self.assertNotIn("下一参数名称", results[0]["description"])
+        self.assertNotIn("这段内容属于下一参数", results[0]["description"])
+
     def test_deduplicate_candidates(self):
         candidate = {
             "brand": "INVT",

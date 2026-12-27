@@ -1,6 +1,6 @@
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PARAMETER EXTRACTOR V1.3
+# PARAMETER EXTRACTOR V1.4
 # 变频器参数智能提取器
 # =============================================
 
@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 # 1. 系统配置
 # =============================================
 
-VERSION = "V1.2"
+VERSION = "V1.4"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -314,9 +314,9 @@ def _collect_code_specific_ranges(tables):
     """跨表格/跨页收集明确绑定到参数代码的设定范围。"""
     code_ranges = {}
     range_pattern = re.compile(
-        r"(?P<code>P\\d{1,3}[.-]\\d{1,3})\\s*"
-        r"(?:参数)?设定范围\\s*[:：]\\s*"
-        r"(?P<value>[^\\n；;]{1,100})",
+        r"(?P<code>P\d{1,3}[.-]\d{1,3})\s*"
+        r"(?:参数)?设定范围\s*[:：]\s*"
+        r"(?P<value>[^\n；;]{1,100})",
         re.IGNORECASE
     )
 

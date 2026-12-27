@@ -606,6 +606,18 @@ def extract_table_candidates(
                 detail_parts = []
                 for detail_index in range(row_index, min(next_parameter_row, row_index + 12)):
                     detail_row = [clean_text(x) for x in rows[detail_index]]
+                    # A substantial name-cell fragment before the next code
+                    # usually belongs to the next parameter, not this description.
+                    # Short fragments (<=4 chars) can complete a split current name.
+                    if detail_index > row_index:
+                        continuation_code = get_cell(detail_row, code_col)
+                        continuation_name = get_cell(detail_row, name_col)
+                        if (
+                            not continuation_code
+                            and continuation_name
+                            and len(continuation_name.strip()) > 4
+                        ):
+                            break
                     detail = get_cell(detail_row, detail_col)
                     if detail:
                         detail_parts.append(detail)

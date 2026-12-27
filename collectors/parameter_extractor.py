@@ -1,6 +1,6 @@
 # =============================================
 # GLOBAL VFD KNOWLEDGE BASE
-# PARAMETER EXTRACTOR V1.1
+# PARAMETER EXTRACTOR V1.3
 # 变频器参数智能提取器
 # =============================================
 
@@ -308,6 +308,33 @@ def extract_range(text):
     )
 
 
+
+
+def _collect_code_specific_ranges(tables):
+    """跨表格/跨页收集明确绑定到参数代码的设定范围。"""
+    code_ranges = {}
+    range_pattern = re.compile(
+        r"(?P<code>P\\d{1,3}[.-]\\d{1,3})\\s*"
+        r"(?:参数)?设定范围\\s*[:：]\\s*"
+        r"(?P<value>[^\\n；;]{1,100})",
+        re.IGNORECASE
+    )
+
+    for page_item in tables:
+        for table in page_item.get("tables", []):
+            for row in table.get("rows", []):
+                for cell in row:
+                    text = clean_text(cell)
+                    for match in range_pattern.finditer(text):
+                        code = normalize_parameter_code(match.group("code"))
+                        value = clean_text(match.group("value")).strip(" ,，:：;；")
+                        if value:
+                            # 同一代码出现多次时保留首个明确范围，冲突交由人工复核。
+                            code_ranges.setdefault(code, "设定范围：" + value)
+
+    return code_ranges
+
+
 def extract_default_value(text):
     """提取出厂默认值。"""
 
@@ -537,6 +564,7 @@ def extract_table_candidates(
 ):
     """只接受功能码列中的代码；合并相邻续行，避免把说明文字中的引用误提为参数。"""
     results = []
+    code_specific_ranges = _collect_code_specific_ranges(tables)
 
     for page_item in tables:
         page_number = page_item.get("page_number")
@@ -628,7 +656,14 @@ def extract_table_candidates(
                 explicit_range = None
                 if range_col is not None:
                     explicit_range = get_cell(cells, range_col) or None
-                parameter_range = explicit_range or (extract_range(detail_text) if detail_text else None)
+                parameter_range = explicit_range or code_specific_ranges.get(code)
+                # 若说明区含其他参数代码，不能把其中任意范围误配给当前参数。
+                if (
+                    parameter_range is None
+                    and detail_text
+                    and not find_parameter_codes(detail_text)
+                ):
+                    parameter_range = extract_range(detail_text)
 
                 default_value = get_cell(cells, default_col) or None
                 unit = get_cell(cells, unit_col) or None
@@ -966,7 +1001,7 @@ def main():
 
         print("=" * 45)
         print("GLOBAL VFD KNOWLEDGE BASE")
-        print("PARAMETER EXTRACTOR V1.1")
+        print("PARAMETER EXTRACTOR V1.3")
         print("=" * 45)
         print("参数提取器已准备就绪。")
         print("等待 document_parser 输出的 JSON 文件。")

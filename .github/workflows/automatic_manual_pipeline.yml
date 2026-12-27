@@ -8,6 +8,8 @@ on:
       - "manuals/incoming/*.pdf"
       - "manuals/incoming/README.md"
       - "scripts/run_manual_pipeline.py"
+      - "collectors/parameter_extractor.py"
+      - "tests/test_parameter_extractor.py"
       - ".github/workflows/automatic_manual_pipeline.yml"
   workflow_dispatch:
 

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 # 1. 系统配置
 # =============================================
 
-VERSION = "V1.1"
+VERSION = "V1.2"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -583,14 +583,16 @@ def extract_table_candidates(
                     if own_name:
                         name_parts.append(own_name)
                 if not name_parts:
-                    for prior_index in range(row_index - 1, max((header_index or -1) + 1, row_index - 4), -1):
+                    # GD200A等手册会把名称拆成“代码前缀 + 代码行 + 代码后缀”。
+                    # 只取代码行紧邻的上一行，不能跨过上一参数的名称尾片段向前回溯，
+                    # 否则 P02.02 会错误拼入 P02.01 的“功率”等尾字。
+                    prior_index = row_index - 1
+                    if prior_index > (header_index if header_index is not None else -1):
                         prior = [clean_text(x) for x in rows[prior_index]]
-                        prior_code = get_cell(prior, code_col) if code_col < len(prior) else ""
-                        if find_parameter_codes(prior_code):
-                            break
+                        prior_code = get_cell(prior, code_col)
                         fragment = get_cell(prior, name_col)
-                        if fragment:
-                            name_parts.insert(0, fragment)
+                        if not find_parameter_codes(prior_code) and fragment:
+                            name_parts.append(fragment)
                 # 部分手册会把名称最后一两个字放在代码行之后的续行。
                 if name_parts:
                     for following_index in range(row_index + 1, min(next_parameter_row, row_index + 3)):
